@@ -45,6 +45,14 @@ Share only the guest password over a private channel. The guest uses the same UR
 
 Guest chats use a separate folder. The guest cannot read owner history through the web API. The Linux service account and anyone with full host access can read both folders. The guest has no automatic agent compaction. Start a new guest chat before reaching the model window. There is one guest account. A replacement guest inherits that account's history unless you archive it.
 
+## Download files
+
+Ask the owner agent to send a file. Select its download card in the conversation. The `send_file` tool accepts files up to 25 MiB from the workspace or uploads directory. It saves a private snapshot under `web/attachments/` so downloads survive reloads and later edits. Guest accounts cannot download owner files. The snapshots remain on disk until removed.
+
+## Schedule a recurring check
+
+Describe the source, frequency, local start time and which changes deserve an alert. The scheduled agent runs its own instructions with the selected tools. It has no chat history. Use a distinct name per monitor and edit an existing schedule to change its frequency. Notifications go to configured notification channels. Web chat does not receive scheduled notifications.
+
 ## Change or reset a password
 
 Sign in with the password for the account you want to update. Open **☰ → Change password**, enter the current password and confirm a new one of 5 to 256 characters. Saving keeps this login active and signs out other sessions for this account. The two accounts must use different passwords.

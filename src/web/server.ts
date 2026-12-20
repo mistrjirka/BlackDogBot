@@ -1,3 +1,4 @@
+import { attachmentSender, downloadAttachment } from "./attachments.js";
 import { matches, encode, saveVerifier } from "./passwords.js";
 import { streamText, type ModelMessage } from "ai";
 import { AiProviderService } from "../services/ai-provider.service.js";
@@ -383,6 +384,7 @@ function workspace(dir: string, account: Account, model: string) {
         },
         undefined,
         "api",
+        attachmentSender(dir, report),
       );
       if (stopped) {
         report("note", "Stopped");
@@ -435,6 +437,11 @@ function workspace(dir: string, account: Account, model: string) {
       return end({ chats: list(), active, model, account, levels });
     const id = url.searchParams.get("id") || "";
     if (!valid.test(id)) return end({}, 400);
+    if (p === "/download") {
+      if (guest || post) return end({}, 403);
+      if (!existsSync(file(id))) return end({}, 404);
+      return downloadAttachment(dir, url.searchParams.get("file") || "", history(id), res);
+    }
     if (p === "/events") {
       const rows = history(id);
       res.writeHead(200, {

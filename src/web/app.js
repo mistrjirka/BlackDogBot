@@ -207,6 +207,17 @@ function render(row) {
   const { kind, text, key, time } = row,
     feed = $("feed");
   $("empty").hidden = true;
+  if (kind === "file") {
+    const { name, bytes, caption } = JSON.parse(text);
+    const card = el("a", feed);
+    card.className = "attachment";
+    card.href = "/download?" + new URLSearchParams({ id, file: key });
+    card.download = name;
+    el("b", card, name);
+    el("small", card, "Download · " + bytes.toLocaleString() + " bytes");
+    if (caption) el("span", card, caption);
+    return;
+  }
   if (kind === "context") {
     const c = JSON.parse(text),
       limit = c.limit || c.window;

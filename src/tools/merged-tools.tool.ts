@@ -1,5 +1,6 @@
 import { tool, type Tool, type ToolExecutionOptions } from "ai";
 import { z } from "zod";
+import { SchedulerService } from "../services/scheduler.service.js";
 
 import {
   addOnceToolInputSchema,
@@ -57,15 +58,41 @@ const scheduleCommon = {
   enabled: z.boolean().optional(),
 };
 
+const pendingIntervals = new Set<string>();
+const scheduleName = (name: string) => name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+
 export const scheduleCreateTool = tool({
-  description: "Create one scheduled task. kind=once needs year/month/day/hour/minute; kind=interval needs every and offsetFromDayStart. Include self-contained instructions and permitted tools.",
-  inputSchema: z.object(scheduleCommon).omit({ enabled: true }),
+  description: "Schedule an agent to follow instructions on each run. For monitors, search_timed first and use browser/search tools directly. No script or OS cron needed. interval requires every and offsetFromDayStart. once requires year/month/day/hour/minute.",
+  inputSchema: z.object(scheduleCommon).omit({ enabled: true }).extend({
+    name: z.string().trim().min(1),
+    description: z.string().trim().min(1),
+    instructions: z.string().trim().min(1).describe("Self-contained objective, sources, criteria, state and when to notify. The agent has no chat history."),
+    tools: z.array(z.string().min(1)).min(1).describe("Exact tool names for each run. Include send_message for conditional alerts."),
+    notifyUser: z.boolean().describe("true forwards every final answer to notification channels. For matches only use false plus send_message on a match."),
+    offsetFromDayStart: timePart.optional().describe("Local start time from midnight. For daily 09:00 use every={hours:24,minutes:0}, offsetFromDayStart={hours:9,minutes:0}."),
+  }),
   execute: async (input, options) => {
     const { kind, ...rest } = input;
     const schema = kind === "once" ? addOnceToolInputSchema : addIntervalToolInputSchema;
     const result = schema.safeParse(rest);
     if (!result.success) return { success: false, error: result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
-    return dispatch((kind === "once" ? addOnceTool : addIntervalTool) as LegacyTool, result.data, options);
+    if (kind === "once") return dispatch(addOnceTool as LegacyTool, result.data, options);
+
+    // Check before instruction verification, which can run long enough for a retry.
+    const key = scheduleName(result.data.name);
+    const existing = SchedulerService.getInstance().getAllTasks().find(task =>
+      task.schedule.type === "interval" && scheduleName(task.name) === key);
+    if (existing) return {
+      success: false, taskId: existing.taskId, enabled: existing.enabled, schedule: existing.schedule,
+      error: "Recurring task already exists. Inspect it with get_timed. Use schedule_edit or edit_instructions for requested changes. Give distinct monitors distinct names.",
+    };
+    if (pendingIntervals.has(key)) return { success: false, error: "Creation already in progress. Check search_timed before retrying." };
+    pendingIntervals.add(key);
+    try {
+      return await dispatch(addIntervalTool as LegacyTool, result.data, options);
+    } finally {
+      pendingIntervals.delete(key);
+    }
   },
 });
 

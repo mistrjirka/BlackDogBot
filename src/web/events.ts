@@ -34,6 +34,7 @@ export function webTools(tools: ToolSet): ToolSet {
           const info = preview(out);
           const failed =
             out?.ok === false ||
+            (name === "send_file" && out?.sent === false) ||
             !!out?.isError ||
             (name.endsWith(".browser_navigate") &&
               /HTTP [45]\d\d/.test(info)) ||

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { SchedulerService } from "../../../src/services/scheduler.service.js";
+import { describe, expect, it, vi } from "vitest";
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs/promises";
@@ -68,8 +69,24 @@ describe("stable merged tool interfaces", () => {
     expect(intervalKind).toBe("interval");
     expect(editOnceToolInputSchema.parse(onceLegacy).enabled).toBe(false);
     expect(editIntervalToolInputSchema.parse(intervalLegacy).enabled).toBe(true);
-    expect(scheduleCreateTool.inputSchema.safeParse({ kind: "once", enabled: false }).success).toBe(true);
-    expect("enabled" in scheduleCreateTool.inputSchema.parse({ kind: "once", enabled: false })).toBe(false);
+    const create = { kind: "once", name: "Check", description: "Check", instructions: "Report", tools: ["send_message"], notifyUser: false, enabled: false };
+    expect(scheduleCreateTool.inputSchema.safeParse({kind: "once"}).success).toBe(false);
+    expect("enabled" in scheduleCreateTool.inputSchema.parse(create)).toBe(false);
+  });
+
+  it("finds a recurring task before creating another with different casing or spacing", async () => {
+    const spy = vi.spyOn(SchedulerService.getInstance(), "getAllTasks").mockReturnValue([
+      { name: "Forum Monitor", taskId: "old", enabled: true, schedule: { type: "interval" } } as ReturnType<SchedulerService["getAllTasks"]>[number],
+    ]);
+    try {
+      const result = await invoke(scheduleCreateTool, {
+        name: "forum  MONITOR", kind: "interval", description: "Check", instructions: "Report",
+        tools: ["send_message"], notifyUser: false, every: {hours:12,minutes:0}, offsetFromDayStart:{hours:8,minutes:0},
+      });
+      expect(result).toMatchObject({ success: false, taskId: "old" });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("dispatches process actions through existing legacy handlers", async () => {
