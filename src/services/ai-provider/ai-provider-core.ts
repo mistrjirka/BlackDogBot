@@ -1,3 +1,4 @@
+import {effortScope,qwenThinking} from "../../web/events.js";
 import { type LanguageModel, wrapLanguageModel, extractReasoningMiddleware } from "ai";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
@@ -858,7 +859,7 @@ export class AiProviderCore {
    * think-tag extraction flow).
    */
   protected async _fixReasoningContentResponse(response: Response): Promise<Response> {
-    if (!response.ok) return response;
+    if (!response.ok || response.headers.get("content-type")?.includes("text/event-stream")) return response;
 
     try {
       const logger: LoggerService = LoggerService.getInstance();
@@ -1791,7 +1792,17 @@ export class AiProviderCore {
       const isLocalProvider: boolean = providerName === "openai-compatible" || providerName === "lm-studio";
       let response!: Response;
 
-      if (isLocalProvider && init?.method === "POST") {
+      // Hand the stream to the SDK immediately. A retry after partial output
+      // could execute a tool twice. Keep cancellation active through the body.
+      let streaming = false;
+      if (isLocalProvider && typeof init?.body === "string") {
+        try { streaming = JSON.parse(init.body)?.stream === true; } catch { /* ordinary non-JSON request */ }
+      }
+      if (streaming && init?.method === "POST") {
+        const deadline = AbortSignal.timeout(this._requestTimeoutMs);
+        const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+        response = await fetchLlmAsync(url, { ...init, signal });
+      } else if (isLocalProvider && init?.method === "POST") {
         // Progressive timeout retry: on timeout, retry once with 2x timeout.
         // This handles local LLM servers that occasionally take longer than
         // expected to generate a response (non-streaming mode buffers entire
@@ -2117,6 +2128,13 @@ export class AiProviderCore {
               ) {
                 body.chat_template_kwargs = requestBehavior.chatTemplateKwargs;
                 modified = true;
+              }
+
+              const effort = effortScope.getStore();
+              if (effort && /^qwen4/i.test(modelId) && !isStructuredRequest &&
+                  (getCurrentLlmCallType() ?? "agent_primary") === "agent_primary") {
+                modified = qwenThinking(body, effort) || modified;
+                if (body.stream) body.stream_options = {include_usage:true};
               }
 
               // Inject parallel_tool_calls: true for servers that support it.

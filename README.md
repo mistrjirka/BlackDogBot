@@ -28,9 +28,30 @@ The release asset pins an exact tested commit. The `latest` download selects the
 
 Already have a checkout? Run `./install.sh` **only for a fresh installation**, not for upgrades. See the [installation guide](docs/installation.md).
 
+## Web chat and passwords
+
+Select web chat during installation. For existing bots, [upgrade first](docs/upgrade.md), then run `python3 scripts/web-chat.py` from the new release and restart the service. Web chat is optional and defaults to loopback.
+
+Open [web chat](http://127.0.0.1:7011/). On the server, run this command as the bot account after startup to get the **owner password**.
+
+```sh
+cat ~/.blackdogbot/web/password
+```
+
+The password selects the account. The owner has full bot tools, including host commands. To add a second person with separate history and model chat only, run these commands from the new release directory after active tasks finish.
+
+```sh
+python3 scripts/web-chat.py --enable-guest
+systemctl --user restart blackdogbot.service
+cat ~/.blackdogbot/web/guest/password
+```
+
+Share only the **guest password**. Use **☰** to switch chats or sign out. Keep the HTTP interface on loopback or an encrypted private VPN. See [web chat setup](docs/web-chat.md) for remote access, custom data paths, password rotation and account limits.
+
 ## What it can do
 
-- **Conversations:** Telegram and Discord, with configurable tool permissions.
+- **Conversations** include mobile web chat, Telegram and Discord.
+- **Live activity** shows tool arguments, elapsed time, results, errors and browser screenshots. Expand Thinking for model-supplied reasoning. Supported Qwen4 endpoints offer four thinking levels and the owner sees estimated tokens until compaction.
 - **Tool use:** Terminal processes, persistent files, database operations, knowledge search, and connected MCP servers.
 - **Web research:** SearXNG for discovering sources, Scrapling for JavaScript-rendered page extraction, Playwright MCP for interaction or fallback.
 - **Scheduling:** Recurring and one-off jobs with explicit per-task tool permissions.
@@ -59,7 +80,7 @@ With the managed service running, use `pnpm ask:local -- --max-steps 12 --timeou
 ## Updates and rollback
 
 Use the standalone upgrade command for older installations or the package command
-after updating to v0.2.0:
+from a current checkout.
 
 ~~~sh
 pnpm upgrade:bot plan --repo /absolute/path/to/BlackDogBot

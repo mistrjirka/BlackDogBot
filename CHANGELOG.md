@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.3.0
+
+- Add optional web chat with owner and guest passwords, separate chat histories, sign-out and mobile controls. Guests use the model without tools.
+- Stream model text, thinking and tool arguments. Show elapsed time, results, errors, browser screenshots and estimated context remaining. Add four Qwen4 thinking levels.
+- Keep existing MCP settings and serialize automatic browser fallbacks to avoid competing navigations. Mark failed code calls correctly.
+- Accept legacy empty local endpoint keys, quote model settings in YAML, recognize older service launch paths and protect existing installation directories.
+- Existing installations keep web chat disabled until explicitly enabled. See the [web chat guide](https://github.com/mistrjirka/BlackDogBot/blob/v0.3.0/docs/web-chat.md) for password and upgrade instructions.
+
 ## v0.2.0
 
 ### Upgrades and data preservation

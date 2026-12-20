@@ -23,6 +23,18 @@ describe("local generation timeout", () => {
     finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
   }
 
+  it("exposes the first streaming chunk before the response closes", async () => {
+    await withServer((_req,res)=>{
+      res.writeHead(200, {"Content-Type":"text/event-stream"});
+      res.write("data: first\n\n");
+    }, async url=>{
+      const response=await new TestProvider().request(1500)(url,{method:"POST",body:'{"stream":true}'});
+      const reader=response.body!.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("first");
+      await reader.cancel();
+    });
+  });
+
   it("keeps the deadline active after headers and retries only once", async () => {
     let calls = 0;
     await withServer((_req, res) => { calls++; res.writeHead(200); res.flushHeaders(); res.write("{"); }, async url => {

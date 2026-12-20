@@ -48,3 +48,57 @@ it("falls back once to the configured browser and keeps its screenshot out of mo
   expect(sequence).toEqual(["fetch", "open", "navigate", "shot", "read"]);
   expect(report).toHaveBeenCalledWith("image", "abc");
 });
+
+it("serializes parallel reader fallbacks and uses distinct named browsers", async () => {
+  const names: string[] = [];
+  let active = 0,
+    peak = 0;
+  const tools = webTools({
+    "mcp.searxng.web_url_read": { execute: async () => ({ isError: true }) },
+    "mcp.stealth.browser_open": {
+      execute: async ({ browser }: { browser: string }) => {
+        names.push(browser);
+        peak = Math.max(peak, ++active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return {};
+      },
+    },
+    "mcp.stealth.browser_navigate": { execute: async () => ({}) },
+    "mcp.stealth.browser_close": {
+      execute: async () => {
+        active--;
+        return {};
+      },
+    },
+  } as unknown as ToolSet);
+  await webRun.run(vi.fn(), () =>
+    Promise.all(
+      ["a", "b"].map((key) =>
+        tools["mcp.searxng.web_url_read"].execute!(
+          { url: "https://example.com/" + key },
+          { messages: [], context: undefined, toolCallId: key },
+        ),
+      ),
+    ),
+  );
+  expect(peak).toBe(1);
+  expect(new Set(names).size).toBe(2);
+  expect(active).toBe(0);
+});
+
+it("reports tool argument deltas and separates thinking from text", async () => {
+  const { webStream, qwenThinking } = await import("../../src/web/events.js");
+  const report = vi.fn(),
+    emit = webStream(report);
+  emit({ type: "reasoning-delta", text: "sample" });
+  emit({ type: "tool-input-start", toolName: "read", id: "a" });
+  emit({ type: "tool-input-delta", id: "a", delta: "{" });
+  expect(report).toHaveBeenCalledWith("thinking", "sample");
+  expect(report).toHaveBeenCalledWith("argument", "{", "a");
+  const body = {};
+  expect(qwenThinking(body, "off")).toBe(true);
+  expect(body).toMatchObject({
+    chat_template_kwargs: { enable_thinking: false, reasoning_effort: "off" },
+  });
+  expect(qwenThinking({}, "unsupported")).toBe(false);
+});

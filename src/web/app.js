@@ -8,6 +8,7 @@ const el = (tag, parent, text = "") => {
   parent.append(n);
   return n;
 };
+let account = "";
 let id = "",
   count = 0,
   busy = false,
@@ -22,12 +23,19 @@ async function api(path, body) {
     body
       ? {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Chat-Account": account,
+          },
           body: JSON.stringify(body),
         }
-      : {},
+      : { headers: { "X-Chat-Account": account } },
   );
   if (res.status === 401) {
+    if (!$("login").open && id) {
+      location.reload();
+      throw Error("Session expired");
+    }
     if (!$("login").open) $("login").showModal();
     throw Error("Sign in required");
   }
@@ -43,6 +51,32 @@ function render(row) {
   const { kind, text, key, time } = row,
     feed = $("feed");
   $("empty").hidden = true;
+  if (kind === "context") {
+    const c = JSON.parse(text),
+      limit = c.limit || c.window;
+    const fmt = (n) => n.toLocaleString("en-US");
+    $("meter").textContent =
+      "≈ " +
+      fmt(Math.max(0, limit - c.used)) +
+      (c.limit ? " until compaction" : " tokens left");
+    $("meter").title =
+      fmt(c.used) +
+      " used · " +
+      fmt(limit) +
+      " threshold · " +
+      fmt(c.window) +
+      " context";
+    return;
+  }
+  if (kind === "thinking") {
+    const d = el("details", feed);
+    d.open = !$("thinking").hidden && $("thinking").open;
+    el("summary", d, "Thinking");
+    el("pre", d, text);
+    $("thinking").hidden = true;
+    $("thought").textContent = "";
+    return;
+  }
   if (kind === "user") {
     if (group) group.open = false;
     group = null;
@@ -91,6 +125,8 @@ function render(row) {
     el("summary", group, "Activity");
   }
   if (kind === "tool") {
+    pending.get(key)?.remove();
+    pending.delete(key);
     const card = el("details", group),
       name = text
         .split(" ")[0]
@@ -104,6 +140,7 @@ function render(row) {
       a.rel = "noopener noreferrer";
       a.target = "_blank";
     }
+    card.open = true;
     el("pre", card, text);
     tools.set(key, { label, card, time, name });
   } else if (tools.has(key)) {
@@ -115,7 +152,9 @@ function render(row) {
       " · " +
       ((time - t.time) / 1000).toFixed(1) +
       " s";
+    t.card.open = false;
     t.label.className = kind;
+    t.finished = true;
     el("pre", t.card, text);
   } else if (kind === "image") {
     const a = el("a", group);
@@ -135,36 +174,112 @@ function render(row) {
 }
 function running(on) {
   busy = on;
+  $("effort").disabled = on;
+  $("send").hidden = on && account === "guest";
+  $("msg").disabled = on && account === "guest";
   $("send").textContent = on ? "Steer" : "Send";
   $("stop").hidden = !on;
-  $("msg").placeholder = on ? "Add instructions" : "Message BlackDogBot";
+  $("msg").placeholder = on
+    ? account === "guest"
+      ? "Waiting for response"
+      : "Add instructions"
+    : "Message BlackDogBot";
 }
-async function poll() {
+let stream;
+const pending = new Map();
+function prepare(key, text) {
+  const pre = el("pre", $("pending"), text);
+  pending.set(key, pre);
+}
+function tick() {
+  if (!busy) return;
+  const runningTools = [...tools.values()].filter((t) => !t.finished);
+  const elapsed = (t) =>
+    Math.max(0, Math.floor((Date.now() - t) / 1000)) + " s";
+  for (const t of runningTools)
+    t.label.textContent = "◌ " + t.name + " · " + elapsed(t.time);
+  const action = pending.size
+    ? "Preparing tool"
+    : runningTools.length
+      ? "Running " + runningTools.map((t) => t.name).join(", ")
+      : !$("thinking").hidden
+        ? "Thinking"
+        : $("draft").textContent
+          ? "Writing"
+          : "Waiting for model";
+  $("status").textContent = action + " · " + elapsed(start);
+}
+setInterval(tick, 1000);
+function poll() {
+  stream?.close();
   clearTimeout(timer);
   const seq = ++epoch;
   if (!id) return;
-  try {
-    const data = await api("/state?id=" + id + "&from=" + count);
+  stream = new EventSource(
+    "/events?id=" + id + "&from=" + count + "&account=" + account,
+  );
+  stream.onmessage = (e) => {
     if (seq !== epoch) return;
+    const data = JSON.parse(e.data);
     const follow =
-      !count || main.scrollHeight - main.clientHeight - main.scrollTop < 100;
-    for (const row of data.rows) {
-      render(row);
+      !count || main.scrollHeight - main.clientHeight - main.scrollTop < 120;
+    if (data.rows) {
+      for (const row of data.rows) {
+        render(row);
+        count++;
+      }
+      $("draft").textContent = data.draft;
+      $("thought").textContent = data.thought;
+      $("thinking").hidden = !data.thought;
+      pending.clear();
+      $("pending").replaceChildren();
+      for (const [key, text] of data.pending) prepare(key, text);
+      running(data.active);
+    }
+    if (data.row) {
+      render(data.row);
       count++;
     }
-    $("draft").textContent = data.draft;
-    running(data.active === id);
-    $("status").textContent = busy
-      ? "Working · " + Math.floor((Date.now() - start) / 1000) + " s"
-      : "";
+    if (data.kind === "draft") {
+      $("draft").textContent = "";
+      pending.clear();
+      $("pending").replaceChildren();
+    }
+    if (data.kind === "textDelta") $("draft").append(data.text);
+    if (data.kind === "thoughtDelta") {
+      $("thinking").hidden = false;
+      $("thought").append(data.text);
+      $("thought").scrollTop = $("thought").scrollHeight;
+    }
+    if (data.kind === "preparing") prepare(data.key, data.text + " ");
+    if (data.kind === "argument") pending.get(data.key)?.append(data.text);
+    if (data.done || data.active === false) {
+      stream.close();
+      running(false);
+      $("status").textContent = $("draft").textContent = "";
+      $("pending").replaceChildren();
+      $("thinking").hidden = true;
+    }
+    tick();
     if (follow) main.scrollTop = main.scrollHeight;
-    if (busy) timer = setTimeout(poll, 420);
-  } catch (e) {
-    $("status").textContent = e.message;
-    if (!$("login").open) timer = setTimeout(poll, 2500);
-  }
+  };
+  stream.onerror = async () => {
+    if (seq !== epoch) return;
+    stream.close();
+    $("status").textContent = "Reconnecting…";
+    try {
+      await api("/chats");
+    } catch {
+      if ($("login").open) return;
+    }
+    if (seq === epoch) timer = setTimeout(poll, 1200);
+  };
 }
 function openChat(next = "") {
+  stream?.close();
+  $("meter").textContent = "";
+  $("thinking").hidden = true;
+  $("pending").replaceChildren();
   epoch++;
   clearTimeout(timer);
   id = next;
@@ -176,13 +291,36 @@ function openChat(next = "") {
   $("draft").textContent = $("status").textContent = "";
   $("drawer").close();
   $("empty").hidden = !!id;
-  localStorage.setItem("chat", id);
+  localStorage.setItem("chat-" + account, id);
   if (id) poll();
 }
 async function init() {
-  const { active, chats, model } = await api("/chats"),
-    saved = localStorage.getItem("chat");
-  $("model").textContent = model;
+  const {
+      active,
+      chats,
+      model,
+      levels,
+      account: current,
+    } = await api("/chats"),
+    saved = localStorage.getItem("chat-" + current);
+  account = current;
+  $("choice").hidden = !levels.length;
+  $("effort").replaceChildren();
+  for (const name of levels)
+    el(
+      "option",
+      $("effort"),
+      { off: "Off", low: "Low", high: "High", xhigh: "Extra high" }[name],
+    ).value = name;
+  $("effort").value = localStorage.getItem("effort-" + account) || "high";
+  $("effort").onchange = () =>
+    localStorage.setItem("effort-" + account, $("effort").value);
+  $("model").textContent =
+    model + " · " + (account === "guest" ? "Guest · Chat only" : "Owner");
+  $("hint").textContent =
+    account === "guest"
+      ? "Chat only. Tools are disabled."
+      : "Ask a question or start a task";
   openChat(active || (chats.some((c) => c.id === saved) ? saved : ""));
 }
 $("unlock").onsubmit = async (e) => {
@@ -195,6 +333,10 @@ $("unlock").onsubmit = async (e) => {
   } catch {
     $("issue").textContent = "Check your access key.";
   }
+};
+$("logout").onclick = async () => {
+  await api("/logout", {});
+  location.reload();
 };
 $("historyBtn").onclick = async () => {
   const data = await api("/chats");
@@ -233,7 +375,7 @@ msg.onkeydown = (e) => {
 $("compose").onsubmit = async (e) => {
   e.preventDefault();
   const text = msg.value.trim();
-  if (!text || $("send").disabled) return;
+  if (!text || $("send").disabled || (busy && account === "guest")) return;
   const target =
     id ||
     "web-" +
@@ -242,9 +384,12 @@ $("compose").onsubmit = async (e) => {
       ).join("");
   $("send").disabled = true;
   try {
-    await api((busy ? "/steer" : "/send") + "?id=" + target, { text });
+    await api((busy ? "/steer" : "/send") + "?id=" + target, {
+      text,
+      effort: $("effort").value,
+    });
     id = target;
-    localStorage.setItem("chat", id);
+    localStorage.setItem("chat-" + account, id);
     msg.value = "";
     msg.oninput();
     running(true);

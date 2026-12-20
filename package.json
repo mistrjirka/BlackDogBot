@@ -1,6 +1,6 @@
 {
   "name": "blackdogbot",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Proactive AI assistant with skills and scheduled tasks",
   "type": "module",
   "main": "src/index.ts",

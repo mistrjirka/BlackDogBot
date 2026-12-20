@@ -1,3 +1,4 @@
+import { webRun } from "../web/events.js";
 import { LlmRequestTimeoutError, LlmIncompleteResponseError } from "../utils/llm-fetch.js";
 import { sleepAsync } from "../utils/sleep.js";
 import {
@@ -816,6 +817,7 @@ export abstract class BaseAgentBase {
 
         // Update status service with context info (including percentage for UI display)
         const statusService: StatusService = StatusService.getInstance();
+        if (self._statusChatId?.startsWith("web-")) webRun.getStore()?.("context",JSON.stringify({used:tokenCount,limit:compactionTokenThreshold,window:self._contextWindow}));
         statusService.setContextTokensWithThreshold(tokenCount, compactionTokenThreshold, self._contextWindow);
         if (self._statusChatId) {
           statusService.setChatContext(self._statusChatId, tokenCount, self._contextWindow);
@@ -917,6 +919,7 @@ export abstract class BaseAgentBase {
             compactionTokenThreshold,
             self._contextWindow,
           );
+        if (self._statusChatId?.startsWith("web-")) webRun.getStore()?.("context",JSON.stringify({used:postCompactionTokenCount,limit:compactionTokenThreshold,window:self._contextWindow}));
           statusService.setCompactionEvent(tokenCount, postCompactionTokenCount);
           if (self._statusChatId) {
             statusService.setChatContext(self._statusChatId, postCompactionTokenCount, self._contextWindow);

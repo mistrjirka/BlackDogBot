@@ -33,3 +33,25 @@ class WebInstall(unittest.TestCase):
             p = subprocess.run(["bash","-c",script+"\npreflight_fresh_install"],env={**os.environ,"HOME":temp},capture_output=True)
             self.assertNotEqual(p.returncode,0)
             self.assertEqual(legacy.read_text(),"unchanged")
+
+    def test_guest_creation_preserves_owner_and_existing_guest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root/"config.yaml").write_text("unchanged")
+            (root/"web").mkdir()
+            (root/"web/password").write_text("existing owner key")
+            cmd = ["python3",str(ROOT/"scripts/web-chat.py"),"--data-dir",temp]
+            subprocess.run(cmd+["--host","10.0.0.9"],check=True,capture_output=True)
+            guest=root/"web/guest/password"
+            self.assertFalse(guest.exists())
+            def enable():
+                return subprocess.run(cmd+["--enable-guest"],check=True,capture_output=True,text=True)
+            first=enable()
+            value=guest.read_text().strip()
+            self.assertNotIn(value, first.stdout)
+            self.assertGreaterEqual(len(value),24)
+            self.assertEqual(guest.stat().st_mode & 0o777,0o600)
+            enable()
+            self.assertEqual(guest.read_text().strip(),value)
+            self.assertIn("10.0.0.9",(root/"web-chat.json").read_text())
+            self.assertEqual((root/"web/password").read_text(),"existing owner key")

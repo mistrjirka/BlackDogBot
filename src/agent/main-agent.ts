@@ -1,4 +1,4 @@
-import { webRun } from "../web/events.js";
+import { webRun, webStream } from "../web/events.js";
 
 import { ToolSet, LanguageModel, ToolLoopAgent, type ModelMessage } from "ai";
 
@@ -746,11 +746,13 @@ export class MainAgent extends BaseAgentBase {
            const report = webRun.getStore();
            if (report) {
              const stream = await activeAgent.stream(input);
-             let draft = "";
+             const emit = webStream(report);
              for await (const part of stream.fullStream) {
                if (part.type === "error") throw part.error;
-               if (part.type === "start-step") { draft = ""; report("draft", ""); }
-               if (part.type === "text-delta") { draft += part.text; report("draft",draft); }
+               emit(part);
+               if (part.type === "finish-step" && part.usage.inputTokens) {
+                 report("context", JSON.stringify({used:part.usage.inputTokens+(part.usage.outputTokens??0),limit:this._compactionTokenThreshold,window:this._contextWindow}));
+               }
                if (part.type === "abort") throw input.abortSignal.reason ?? new Error("Stopped");
              }
              return {text: await stream.text, steps: await stream.steps, totalUsage: await stream.totalUsage,

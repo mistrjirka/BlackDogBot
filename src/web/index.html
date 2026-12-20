@@ -220,6 +220,48 @@
     #draft {
       white-space: pre-wrap;
     }
+    #options {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: auto;
+      width: min(94%, 820px);
+      font-size: 13px;
+      color: var(--muted);
+      gap: 10px;
+    }
+    #effort {
+      color: var(--mint);
+      background: transparent;
+      border: 0;
+      font: inherit;
+      cursor: pointer;
+    }
+    #effort option {
+      background: #1b2022;
+    }
+    #meter {
+      font-size: 12px;
+      text-align: right;
+    }
+    #thinking pre,
+    #pending pre {
+      max-height: 24vh;
+      overflow-wrap: anywhere;
+    }
+    #status {
+      color: var(--mint);
+    }
+    #options label {
+      white-space: nowrap;
+    }
+    #model {
+      display: block;
+      max-width: 48vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   </style>
   <header>
     <button id="historyBtn" aria-label="Chats">☰</button
@@ -237,13 +279,24 @@
           />
         </svg>
         <h1>What should I look into?</h1>
-        <small>Ask a question or start a task</small>
+        <small id="hint">Ask a question or start a task</small>
       </section>
       <div id="feed"></div>
+      <details id="thinking" hidden>
+        <summary>Thinking…</summary>
+        <pre id="thought"></pre>
+      </details>
+      <div id="pending"></div>
       <div id="draft"></div>
     </article>
   </main>
   <div id="status" role="status"></div>
+  <div id="options">
+    <label id="choice" hidden
+      >Thinking
+      <select id="effort" aria-label="Thinking level"></select></label
+    ><span id="meter"></span>
+  </div>
   <footer>
     <form id="compose">
       <textarea
@@ -258,12 +311,12 @@
   </footer>
   <dialog id="login">
     <h1>BlackDogBot</h1>
-    <p>Sign in to your bot</p>
+    <p>Enter your owner or guest password</p>
     <form id="unlock">
       <input
         id="pass"
         type="password"
-        placeholder="Access key"
+        placeholder="Password"
         autocomplete="current-password"
         required
       /><button>Sign in</button>
@@ -272,6 +325,7 @@
   </dialog>
   <dialog id="drawer">
     <button id="close">Close</button>
+    <button id="logout">Sign out</button>
     <h2>Chats</h2>
     <section id="chats"></section>
   </dialog>
