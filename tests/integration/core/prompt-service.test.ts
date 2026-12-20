@@ -216,6 +216,9 @@ describe("PromptService", () => {
     const content: string = await service.getPromptAsync("main-agent");
 
     expect(content).toContain("search_timed");
+    expect(content).toContain("schedule_create");
+    expect(content).toContain("A fresh agent runs the instructions");
+    expect(content).toContain("notifyUser=false");
     expect(content).toContain("get_timed");
     expect(content).toContain("edit_instructions");
   });
