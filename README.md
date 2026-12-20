@@ -38,6 +38,8 @@ Open [web chat](http://127.0.0.1:7011/). On the server, run this command as the 
 cat ~/.blackdogbot/web/password
 ```
 
+After signing in, use **☰ → Change password** to choose your own password of at least 12 characters. The file shows the initial password only until you change it. Afterward it contains a hash. See [password recovery](docs/web-chat.md#change-or-reset-a-password) if you forget it.
+
 The password selects the account. The owner has full bot tools, including host commands. To add a second person with separate history and model chat only, run these commands from the new release directory after active tasks finish.
 
 ```sh
@@ -46,12 +48,12 @@ systemctl --user restart blackdogbot.service
 cat ~/.blackdogbot/web/guest/password
 ```
 
-Share only the **guest password**. Use **☰** to switch chats or sign out. Keep the HTTP interface on loopback or an encrypted private VPN. See [web chat setup](docs/web-chat.md) for remote access, custom data paths, password rotation and account limits.
+Share only the **initial guest password**. The guest can change it after signing in. Use **☰** to switch chats or sign out. Keep the HTTP interface on loopback or an encrypted private VPN. See [web chat setup](docs/web-chat.md) for remote access, custom data paths, password rotation and account limits.
 
 ## What it can do
 
 - **Conversations** include mobile web chat, Telegram and Discord.
-- **Live activity** shows tool arguments, elapsed time, results, errors and browser screenshots. Expand Thinking for model-supplied reasoning. Supported Qwen4 endpoints offer four thinking levels and the owner sees estimated tokens until compaction.
+- **Live activity** shows tool arguments, elapsed time, results, errors and browser screenshots. Expand Activity to see model thinking and tool calls in order. Supported Qwen4 endpoints offer four thinking levels and the owner sees estimated tokens until compaction.
 - **Tool use:** Terminal processes, persistent files, database operations, knowledge search, and connected MCP servers.
 - **Web research:** SearXNG for discovering sources, Scrapling for JavaScript-rendered page extraction, Playwright MCP for interaction or fallback.
 - **Scheduling:** Recurring and one-off jobs with explicit per-task tool permissions.

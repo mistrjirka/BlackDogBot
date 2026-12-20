@@ -16,7 +16,7 @@ Wait for ongoing tasks to finish before restarting. The setup command creates `w
 ## Sign in and find your password
 
 1. On the server, sign in as the Linux account running the bot.
-2. Start the service and run `cat ~/.blackdogbot/web/password` to see the owner password. The bot generates it the first time web chat starts.
+2. Start the service and run `cat ~/.blackdogbot/web/password` to see the initial owner password. The bot generates it the first time web chat starts.
 3. Open [web chat](http://127.0.0.1:7011/) and paste the password. No username is required.
 4. Open **☰ → Chats** to resume a conversation. Use **＋ New** to start another. A dot marks the active conversation.
 5. Use **☰ → Sign out** on shared devices. A restart ends all logins.
@@ -45,13 +45,19 @@ Share only the guest password over a private channel. The guest uses the same UR
 
 Guest chats use a separate folder. The guest cannot read owner history through the web API. The Linux service account and anyone with full host access can read both folders. The guest has no automatic agent compaction. Start a new guest chat before reaching the model window. There is one guest account. A replacement guest inherits that account's history unless you archive it.
 
-To rotate a password, stop the service and move the relevant password file to a private backup. Restart to regenerate the owner password. For a guest, run the guest setup command before restarting to generate a new password. Leave the guest password absent to disable guest access.
+## Change or reset a password
+
+Sign in with the password for the account you want to update. Open **☰ → Change password**, enter the current password and confirm a new one of 12 to 256 characters. Saving keeps this login active and signs out other sessions for this account. The two accounts must use different passwords.
+
+After a change the file contains a salted password hash beginning with `scrypt-v1:`. It cannot show the chosen password. Keep the file private. If you downgrade to a release predating custom passwords, reset both password files first.
+
+To recover a forgotten password, stop the service and move the relevant password file to a private backup. Restart to regenerate the owner password. For a guest, run the guest setup command before restarting to generate a new password. Leave the guest password absent to disable guest access.
 
 ## Follow a run
 
 The status line reports model activity, tool preparation and execution time. Expand a tool to see arguments and a result preview. Tool output arrives when the tool returns. The command's terminal output is not streamed line by line. Browser screenshots appear when supported. Automatic browser fallback can still encounter site restrictions.
 
-On OpenAI-compatible Qwen4 endpoints supporting the Qwen4 chat template, choose Off, Low, High or Extra high before sending. High is the default. Expand **Thinking** to see reasoning emitted by the model. The bot saves that output with the transcript. The context estimate updates at model steps. The agent can compact earlier when it needs space for a response.
+On OpenAI-compatible Qwen4 endpoints supporting the Qwen4 chat template, choose Off, Low, High or Extra high before sending. High is the default. Thinking and tool calls appear in one chronological timeline. Select a tool to inspect its input and result. The timeline collapses after the answer. Open **Activity** to review it. The bot saves that output with the transcript. The context estimate updates at model steps. The agent can compact earlier when it needs space for a response.
 
 ## Network and storage
 

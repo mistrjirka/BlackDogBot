@@ -39,6 +39,14 @@ async function api(path, body) {
     if (!$("login").open) $("login").showModal();
     throw Error("Sign in required");
   }
+  if (path === "/password" && !res.ok)
+    throw Error(
+      res.status === 403
+        ? "Check your current password."
+        : res.status === 422
+          ? "Choose a different password with at least 12 characters."
+          : "Could not save. Please retry.",
+    );
   if (!res.ok)
     throw Error(
       res.status === 409
@@ -46,6 +54,154 @@ async function api(path, body) {
         : "Request failed (" + res.status + ")",
     );
   return res.json();
+}
+const optimistic = new Map();
+let thought = null;
+function activity() {
+  if (group) return group;
+  const root = el("details", $("feed"));
+  root.className = "timeline";
+  root.open = true;
+  const top = el("summary", root);
+  const label = el("span", top, "Working");
+  const stats = el("small", top);
+  const rail = el("div", root);
+  rail.className = "rail";
+  group = {
+    root,
+    label,
+    stats,
+    rail,
+    steps: 0,
+    errors: 0,
+    begin: start || Date.now(),
+  };
+  return group;
+}
+function updateTrace(g, end) {
+  const seconds = Math.max(0, ((end || Date.now()) - g.begin) / 1000);
+  g.label.textContent = end ? "Activity" : "Working";
+  g.stats.textContent = [
+    g.steps ? g.steps + (g.steps === 1 ? " tool" : " tools") : "",
+    g.errors ? g.errors + " failed" : "",
+    seconds.toFixed(1) + " s",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+function finish(time) {
+  if (!group) return;
+  updateTrace(group, time);
+  group.root.open = false;
+  group = null;
+  thought = null;
+}
+function step(tag, cls) {
+  const n = el(tag, activity().rail);
+  n.className = "step " + cls;
+  return n;
+}
+function reasoning(value, replace = false) {
+  if (!thought) thought = step("div", "reasoning");
+  if (replace) thought.textContent = value;
+  else thought.append(value);
+}
+function detailsOf(text) {
+  const space = text.indexOf(" "),
+    name = text.slice(0, space).replace(/^mcp\.[^.]+\./, "");
+  let args;
+  try {
+    args = JSON.parse(text.slice(space + 1));
+  } catch {}
+  const label =
+    {
+      run_cmd: "Terminal",
+      run_code: "Run code",
+      web_url_read: "Read page",
+      searxng_web_search: "Search",
+      browser_navigate: "Open page",
+      browser_click: "Click",
+      browser_read_text: "Read browser",
+      browser_take_screenshot: "Screenshot",
+    }[name] || name.replaceAll("_", " ");
+  const hint =
+    args?.command ||
+    args?.query ||
+    args?.url ||
+    args?.selector ||
+    args?.path ||
+    args?.code ||
+    "";
+  return {
+    name: label[0].toUpperCase() + label.slice(1),
+    hint: String(hint),
+    raw: text.slice(space + 1),
+  };
+}
+function toolStep(key, text, time, live) {
+  const { name, hint, raw } = detailsOf(text);
+  let t = pending.get(key);
+  if (!t) {
+    const g = activity();
+    g.steps++;
+    const card = step("details", "action loading");
+    const line = el("summary", card);
+    const title = el("b", line, name),
+      elapsed = el("small", line),
+      info = el("span", line);
+    info.className = "hint";
+    el("small", card, "Input");
+    t = { card, g, title, elapsed, info, name, time, input: el("pre", card) };
+    updateTrace(g);
+  }
+  t.info.textContent = hint;
+  t.input.textContent = raw;
+  t.time = time;
+  if (live) {
+    pending.set(key, t);
+    t.elapsed.textContent = "Preparing";
+  } else {
+    pending.delete(key);
+    tools.set(key, t);
+    t.elapsed.textContent = "Running";
+  }
+}
+function completeTool(t, text, time, bad) {
+  t.finished = true;
+  t.elapsed.textContent = Math.max(0, (time - t.time) / 1000).toFixed(1) + " s";
+  t.card.className = "step action " + (bad ? "failure" : "success");
+  let obj;
+  try {
+    obj = JSON.parse(text);
+  } catch {}
+  const value =
+    obj?.content?.[0]?.text ||
+    obj?.display ||
+    obj?.stdout ||
+    obj?.error ||
+    obj?.message ||
+    text;
+  const result = typeof value === "string" ? value : text;
+  if (bad) {
+    t.g.errors++;
+    t.info.textContent = result.slice(0, 180);
+  }
+  el("small", t.card, bad ? "Error" : "Output");
+  el("pre", t.card, result);
+  if (result !== text) {
+    const raw = el("details", t.card);
+    el("summary", raw, "Raw result");
+    el("pre", raw, text);
+  }
+  updateTrace(t.g);
+}
+function clearPending() {
+  for (const t of pending.values()) {
+    t.card.remove();
+    t.g.steps--;
+    updateTrace(t.g);
+  }
+  pending.clear();
 }
 function render(row) {
   const { kind, text, key, time } = row,
@@ -69,24 +225,24 @@ function render(row) {
     return;
   }
   if (kind === "thinking") {
-    const d = el("details", feed);
-    d.open = !$("thinking").hidden && $("thinking").open;
-    el("summary", d, "Thinking");
-    el("pre", d, text);
-    $("thinking").hidden = true;
-    $("thought").textContent = "";
+    reasoning(text, true);
+    thought = null;
     return;
   }
   if (kind === "user") {
-    if (group) group.open = false;
-    group = null;
+    const bubble = optimistic.get(row.clientId);
+    if (bubble) {
+      bubble.classList.remove("sending");
+      optimistic.delete(row.clientId);
+      return;
+    }
+    finish(time);
     start = time;
     el("div", feed, text).className = "user";
     return;
   }
   if (kind === "answer" || kind === "message") {
-    if (group) group.open = false;
-    group = null;
+    finish(time);
     const box = el("section", feed);
     box.innerHTML = clean.sanitize(marked.parse(text), {
       USE_PROFILES: { html: true },
@@ -116,61 +272,23 @@ function render(row) {
     return;
   }
   if (kind === "error") {
+    finish(time);
     el("p", feed, text).className = "error";
     return;
   }
-  if (!group && !tools.has(key)) {
-    group = el("details", feed);
-    group.open = true;
-    el("summary", group, "Activity");
-  }
-  if (kind === "tool") {
-    pending.get(key)?.remove();
-    pending.delete(key);
-    const card = el("details", group),
-      name = text
-        .split(" ")[0]
-        .replace(/^mcp\.[^.]+\./, "")
-        .replaceAll("_", " ");
-    const label = el("summary", card, "◌ " + name);
-    const url = text.match(/"url":\s*"(https?:[^"]+)"/i)?.[1];
-    if (url) {
-      const a = el("a", card, url);
-      a.href = url;
-      a.rel = "noopener noreferrer";
-      a.target = "_blank";
-    }
-    card.open = true;
-    el("pre", card, text);
-    tools.set(key, { label, card, time, name });
-  } else if (tools.has(key)) {
-    const t = tools.get(key),
-      bad = kind === "failure";
-    t.label.textContent =
-      (bad ? "× " : "✓ ") +
-      t.name +
-      " · " +
-      ((time - t.time) / 1000).toFixed(1) +
-      " s";
-    t.card.open = false;
-    t.label.className = kind;
-    t.finished = true;
-    el("pre", t.card, text);
-  } else if (kind === "image") {
-    const a = el("a", group);
+  if (kind === "tool") toolStep(key, text, time, false);
+  else if (tools.has(key))
+    completeTool(tools.get(key), text, time, kind === "failure");
+  else if (kind === "image") {
+    const a = step("a", "capture");
     a.href = text;
     a.target = "_blank";
     a.rel = "noopener";
     const img = el("img", a);
+    img.loading = "lazy";
+    img.alt = "Browser screenshot";
     img.src = text;
-    img.alt = "Firefox screenshot";
-  } else el("div", group, text).className = "note";
-  if (!group) return;
-  const failures = group.querySelectorAll(".failure").length;
-  const num = group.querySelectorAll("details").length;
-  group.firstChild.textContent =
-    (num ? num + (num === 1 ? " tool call" : " tool calls") : "Activity") +
-    (failures ? " · " + failures + " failed" : "");
+  } else if (kind === "note") step("div", "note").textContent = text;
 }
 function running(on) {
   busy = on;
@@ -188,21 +306,20 @@ function running(on) {
 let stream;
 const pending = new Map();
 function prepare(key, text) {
-  const pre = el("pre", $("pending"), text);
-  pending.set(key, pre);
+  toolStep(key, text, Date.now(), true);
 }
 function tick() {
   if (!busy) return;
   const runningTools = [...tools.values()].filter((t) => !t.finished);
   const elapsed = (t) =>
     Math.max(0, Math.floor((Date.now() - t) / 1000)) + " s";
-  for (const t of runningTools)
-    t.label.textContent = "◌ " + t.name + " · " + elapsed(t.time);
+  for (const t of runningTools) t.elapsed.textContent = elapsed(t.time);
+  if (group) updateTrace(group);
   const action = pending.size
     ? "Preparing tool"
     : runningTools.length
       ? "Running " + runningTools.map((t) => t.name).join(", ")
-      : !$("thinking").hidden
+      : thought
         ? "Thinking"
         : $("draft").textContent
           ? "Writing"
@@ -229,10 +346,8 @@ function poll() {
         count++;
       }
       $("draft").textContent = data.draft;
-      $("thought").textContent = data.thought;
-      $("thinking").hidden = !data.thought;
-      pending.clear();
-      $("pending").replaceChildren();
+      if (data.thought) reasoning(data.thought, true);
+      clearPending();
       for (const [key, text] of data.pending) prepare(key, text);
       running(data.active);
     }
@@ -242,23 +357,24 @@ function poll() {
     }
     if (data.kind === "draft") {
       $("draft").textContent = "";
-      pending.clear();
-      $("pending").replaceChildren();
+      clearPending();
     }
     if (data.kind === "textDelta") $("draft").append(data.text);
-    if (data.kind === "thoughtDelta") {
-      $("thinking").hidden = false;
-      $("thought").append(data.text);
-      $("thought").scrollTop = $("thought").scrollHeight;
-    }
+    if (data.kind === "thoughtDelta") reasoning(data.text);
     if (data.kind === "preparing") prepare(data.key, data.text + " ");
-    if (data.kind === "argument") pending.get(data.key)?.append(data.text);
+    if (data.kind === "argument") {
+      const t = pending.get(data.key);
+      if (t) {
+        t.input.append(data.text);
+        t.info.textContent = t.input.textContent.slice(0, 180);
+      }
+    }
     if (data.done || data.active === false) {
       stream.close();
       running(false);
       $("status").textContent = $("draft").textContent = "";
-      $("pending").replaceChildren();
-      $("thinking").hidden = true;
+      clearPending();
+      finish(Date.now());
     }
     tick();
     if (follow) main.scrollTop = main.scrollHeight;
@@ -278,8 +394,9 @@ function poll() {
 function openChat(next = "") {
   stream?.close();
   $("meter").textContent = "";
-  $("thinking").hidden = true;
-  $("pending").replaceChildren();
+  clearPending();
+  thought = null;
+  optimistic.clear();
   epoch++;
   clearTimeout(timer);
   id = next;
@@ -334,6 +451,34 @@ $("unlock").onsubmit = async (e) => {
     $("issue").textContent = "Check your access key.";
   }
 };
+$("change").onclick = () => {
+  $("drawer").close();
+  $("passwordForm").reset();
+  $("passwordError").textContent = "";
+  $("role").textContent = account === "owner" ? "Owner" : "Guest";
+  $("passwordDialog").showModal();
+};
+$("cancelPassword").onclick = () => $("passwordDialog").close();
+$("passwordDialog").onclose = () => $("passwordForm").reset();
+$("passwordForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const current = $("current").value,
+    next = $("next").value;
+  if (next !== $("confirm").value) {
+    $("passwordError").textContent = "Passwords do not match.";
+    return;
+  }
+  $("save").disabled = true;
+  try {
+    await api("/password", { current, next });
+    $("passwordDialog").close();
+    $("status").textContent = "Password updated. Other sessions signed out.";
+  } catch (err) {
+    $("passwordError").textContent = err.message;
+  } finally {
+    $("save").disabled = false;
+  }
+};
 $("logout").onclick = async () => {
   await api("/logout", {});
   location.reload();
@@ -382,20 +527,41 @@ $("compose").onsubmit = async (e) => {
       Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) =>
         n.toString(16).padStart(2, "0"),
       ).join("");
+  const steering = busy;
+  const oldId = id;
+  const clientId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
   $("send").disabled = true;
+  $("empty").hidden = true;
+  finish(Date.now());
+  start = Date.now();
+  const bubble = el("div", $("feed"), text);
+  bubble.className = "user sending";
+  optimistic.set(clientId, bubble);
+  msg.value = "";
+  msg.oninput();
+  main.scrollTop = main.scrollHeight;
   try {
-    await api((busy ? "/steer" : "/send") + "?id=" + target, {
+    await api((steering ? "/steer" : "/send") + "?id=" + target, {
       text,
+      clientId,
       effort: $("effort").value,
     });
+    if (id !== oldId || !bubble.isConnected) return;
     id = target;
     localStorage.setItem("chat-" + account, id);
-    msg.value = "";
-    msg.oninput();
     running(true);
-    await poll();
+    poll();
   } catch (e) {
-    $("status").textContent = e.message;
+    if (optimistic.delete(clientId) && bubble.isConnected) {
+      bubble.className = "user unsent";
+      el("small", bubble, "Delivery unconfirmed. " + e.message);
+      if (!msg.value) {
+        msg.value = text;
+        msg.oninput();
+      }
+    }
   } finally {
     $("send").disabled = false;
   }

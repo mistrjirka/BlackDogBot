@@ -1,3 +1,4 @@
+import { matches, encode, saveVerifier } from "./passwords.js";
 import { streamText, type ModelMessage } from "ai";
 import { AiProviderService } from "../services/ai-provider.service.js";
 import { createServer, type ServerResponse } from "node:http";
@@ -47,6 +48,8 @@ export async function startWeb(host: string, port: number, model: string) {
     (guestSecret.length < 16 || guestSecret === secret)
   )
     throw Error("Invalid guest password");
+  const keys = { owner: secret, guest: guestSecret };
+  let checking = 0;
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -99,13 +102,19 @@ export async function startWeb(host: string, port: number, model: string) {
       }
       const data = JSON.parse(body || "{}");
       if (post && p === "/login") {
-        const account =
-          data.password === secret
-            ? "owner"
-            : guestSecret && data.password === guestSecret
-              ? "guest"
-              : null;
-        if (!account) return end({}, 401);
+        if (checking >= 3) return end({}, 429);
+        const snapshot = { ...keys };
+        checking++;
+        let account: Account | null = null;
+        try {
+          if (await matches(data.password, snapshot.owner)) account = "owner";
+          else if (await matches(data.password, snapshot.guest))
+            account = "guest";
+        } finally {
+          checking--;
+        }
+        if (!account || keys[account] !== snapshot[account])
+          return end({}, 401);
         sessions.delete(token);
         for (const [session, expires] of sessions)
           if (expires.expires < Date.now()) sessions.delete(session);
@@ -138,6 +147,41 @@ export async function startWeb(host: string, port: number, model: string) {
         req.headers["x-chat-account"] !== session.account
       )
         return end({}, 401);
+      if (post && p === "/password") {
+        const { current, next } = data;
+        if (
+          typeof next !== "string" ||
+          next.trim().length < 12 ||
+          next.length > 256
+        )
+          return end({}, 422);
+        if (checking >= 3) return end({}, 429);
+        checking++;
+        try {
+          const role = session.account;
+          const before = { ...keys };
+          if (!(await matches(current, before[role]))) return end({}, 403);
+          if (
+            next === current ||
+            (await matches(next, before[role === "owner" ? "guest" : "owner"]))
+          )
+            return end({}, 422);
+          const verifier = await encode(next);
+          if (
+            sessions.get(token) !== session ||
+            before.owner !== keys.owner ||
+            before.guest !== keys.guest
+          )
+            return end({}, 409);
+          saveVerifier(role === "owner" ? password : guestFile, verifier);
+          keys[role] = verifier;
+          for (const [key, entry] of sessions)
+            if (entry.account === role && key !== token) sessions.delete(key);
+          return end({ changed: true });
+        } finally {
+          checking--;
+        }
+      }
       return routes(
         p,
         url,
@@ -213,7 +257,12 @@ function workspace(dir: string, account: Account, model: string) {
         };
       })
       .sort((a, b) => b.time - a.time);
-  async function send(id: string, text: string, effort: string) {
+  async function send(
+    id: string,
+    text: string,
+    effort: string,
+    clientId?: string,
+  ) {
     active = id;
     stopped = false;
     draft = "";
@@ -247,7 +296,13 @@ function workspace(dir: string, account: Account, model: string) {
         text = "/" + name;
       }
       cachedId = "";
-      const row = { kind, text, key, time: Date.now() };
+      const row = {
+        kind,
+        text,
+        key,
+        clientId: kind === "user" ? clientId : undefined,
+        time: Date.now(),
+      };
       appendFileSync(file(id), JSON.stringify(row) + "\n");
       broadcast({ row });
     };
@@ -354,7 +409,7 @@ function workspace(dir: string, account: Account, model: string) {
     p: string,
     url: URL,
     post: boolean,
-    data: { text?: unknown; effort?: string },
+    data: { text?: unknown; effort?: string; clientId?: string },
     end: (value: unknown, status?: number) => void,
     res: ServerResponse,
     authorized: () => boolean,
@@ -415,13 +470,17 @@ function workspace(dir: string, account: Account, model: string) {
         rows: history(id).slice(Number(url.searchParams.get("from")) || 0),
       });
     const text = typeof data.text === "string" ? data.text.trim() : "";
+    const clientId =
+      typeof data.clientId === "string" && /^[0-9a-f]{32}$/.test(data.clientId)
+        ? data.clientId
+        : undefined;
     if (post && p === "/send" && text && !active) {
       const effort = levels.includes(data.effort ?? "")
         ? data.effort!
         : levels.length
           ? "high"
           : "";
-      void effortScope.run(effort, () => send(id, text, effort));
+      void effortScope.run(effort, () => send(id, text, effort, clientId));
       return end({ id });
     }
     if (post && active === id) {
@@ -433,7 +492,7 @@ function workspace(dir: string, account: Account, model: string) {
       }
       if (!guest && p === "/steer" && text && agent.steerChat(id, text)) {
         cachedId = "";
-        const row = { kind: "user", text, time: Date.now() };
+        const row = { kind: "user", text, clientId, time: Date.now() };
         appendFileSync(file(id), JSON.stringify(row) + "\n");
         broadcast({ row });
         return end({});
