@@ -1,6 +1,6 @@
 <div class="dashboard">
   <header class="dashboard-header">
-    <h1>🧠 Brain Interface</h1>
+    <h1><img src="logo.svg" alt="BlackDogBot" width="32" height="32"> Brain Interface</h1>
     <div class="header-actions">
       <div class="auth-controls">
         <input
@@ -20,7 +20,7 @@
         <button class="resume-btn" (click)="onResumeAsync()">Resume</button>
         <button class="stop-btn" (click)="onStopAsync()">Stop</button>
         <button class="clear-btn" (click)="clearEvents()">Clear</button>
-        <button class="new-chat-btn" (click)="onFactoryResetAsync()" title="Delete all jobs, knowledge, tasks, skills, prompts, workspace, logs, and start fresh">🗑️ Factory Reset</button>
+        <button class="new-chat-btn" (click)="onFactoryResetAsync()" title="Delete all jobs, knowledge, tasks, skills, prompts, workspace, logs, and start fresh">Factory Reset</button>
       }
     </div>
   </header>
@@ -33,16 +33,16 @@
 
   <nav class="tab-bar">
     <button class="tab-btn" [class.active]="activeTab === 'chat'" (click)="onTabChange('chat')">
-      💬 Chat
+      Chat
     </button>
     <button class="tab-btn" [class.active]="activeTab === 'schedules'" (click)="onTabChange('schedules')">
-      🕐 Schedules
+      Schedules
     </button>
     <button class="tab-btn" [class.active]="activeTab === 'logs'" (click)="onTabChange('logs')">
-      📋 Logs
+      Logs
     </button>
     <button class="tab-btn" [class.active]="activeTab === 'database'" (click)="onTabChange('database')">
-      🗄️ Database
+      Database
     </button>
   </nav>
 
@@ -95,7 +95,7 @@
                     @if (task.schedule.type === 'cron') {
                       {{ task.schedule.expression }}
                     } @else if (task.schedule.type === 'interval') {
-                      {{ task.schedule.intervalMs }}ms
+                      Every {{ task.schedule.every.hours }}h {{ task.schedule.every.minutes }}m
                     } @else {
                       {{ task.schedule.runAt }}
                     }

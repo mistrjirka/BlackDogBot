@@ -448,7 +448,7 @@ $("unlock").onsubmit = async (e) => {
     $("login").close();
     await init();
   } catch {
-    $("issue").textContent = "Check your access key.";
+    $("issue").textContent = "Check your password.";
   }
 };
 $("change").onclick = () => {

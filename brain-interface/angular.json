@@ -50,6 +50,11 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "logo.svg",
+                "input": "../src/web",
+                "output": "/"
               }
             ],
             "styles": [

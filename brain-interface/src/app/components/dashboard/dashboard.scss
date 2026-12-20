@@ -9,6 +9,8 @@
 
 .dashboard-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   justify-content: space-between;
   align-items: center;
   padding: 12px 20px;
@@ -23,6 +25,11 @@
     align-items: center;
     gap: 8px;
   }
+}
+
+.header-actions, .auth-controls {
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .header-actions {
@@ -43,7 +50,10 @@
   color: #e0e0e0;
   border-radius: 4px;
   padding: 6px 10px;
-  min-width: 260px;
+  box-sizing: border-box;
+  width: 280px;
+  max-width: 100%;
+  min-width: 0;
   font-size: 12px;
 
   &:focus {
@@ -448,5 +458,36 @@
 
   &:hover {
     background: #c73e54;
+  }
+}
+
+@media (max-width: 800px) {
+  .dashboard {
+    height: 100dvh;
+    overflow-y: auto;
+  }
+  .dashboard-header, .header-actions { gap: 8px; }
+  .dashboard-header { padding: 10px 12px; }
+  .auth-controls { flex: 1 1 270px; }
+  .token-input { flex: 1; }
+  .tab-bar {
+    padding: 0 4px;
+    flex-wrap: wrap;
+  }
+  .tab-btn {
+    flex: 1 0 auto;
+    font-size: 13px;
+    padding: 12px 4px;
+  }
+  .dashboard-main {
+    flex-direction: column;
+    overflow: visible;
+    flex: 1 0 auto;
+  }
+  .terminal-section, .graph-section {
+    width: 100%;
+    border: none;
+    flex: 1 0 auto;
+    height: max(300px, 48dvh);
   }
 }

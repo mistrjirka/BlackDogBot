@@ -1,4 +1,4 @@
-# Web chat
+# <img src="../src/web/logo.svg" alt="" width="32" height="32" align="absmiddle"> Web chat
 
 BlackDogBot v0.3.0 adds mobile web chat to the existing bot service. The owner uses BlackDogBot's agent and configured tools. A second, optional guest can talk to the model without tools. Both use the same model service and can compete for inference time.
 
@@ -18,7 +18,7 @@ Wait for ongoing tasks to finish before restarting. The setup command creates `w
 1. On the server, sign in as the Linux account running the bot.
 2. Start the service and run `cat ~/.blackdogbot/web/password` to see the initial owner password. The bot generates it the first time web chat starts.
 3. Open [web chat](http://127.0.0.1:7011/) and paste the password. No username is required.
-4. Open **☰ → Chats** to resume a conversation. Use **＋ New** to start another. A dot marks the active conversation.
+4. Open **☰ → Chats** to resume a conversation. Use **+ New** to start another. A dot marks the active conversation.
 5. Use **☰ → Sign out** on shared devices. A restart ends all logins.
 
 If the password file is missing, check the selected data directory, `systemctl --user status blackdogbot.service` and `journalctl --user -u blackdogbot.service -n 40`. Never post passwords or paste them into a bot conversation.

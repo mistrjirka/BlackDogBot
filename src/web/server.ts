@@ -77,6 +77,12 @@ export async function startWeb(host: string, port: number, model: string) {
         res.end(data);
         return;
       }
+      if (p === "/logo.svg" || p === "/favicon.ico") {
+        const logo = readFileSync(join(process.cwd(), "src/web/logo.svg"));
+        res.writeHead(200, { "Content-Type": "image/svg+xml" });
+        res.end(logo);
+        return;
+      }
       if (["/", "/app.js"].includes(p)) {
         const html = p === "/";
         const data = readFileSync(

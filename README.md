@@ -1,4 +1,4 @@
-# BlackDogBot
+# <img src="src/web/logo.svg" alt="" width="32" height="32" align="absmiddle"> BlackDogBot
 
 [Optional web chat](docs/web-chat.md) uses the configured bot and browser tools. Existing installations can enable it after upgrading without rerunning the installer.
 

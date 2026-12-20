@@ -4,6 +4,7 @@
     name="viewport"
     content="width=device-width,initial-scale=1,interactive-widget=resizes-content"
   /><title>BlackDogBot</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
   <style>
     * {
       box-sizing: border-box;
@@ -37,11 +38,48 @@
       padding: 10px 4%;
       border-bottom: 1px solid var(--edge);
     }
+    header h1 {
+      font-size: 16px;
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    header h1 span {
+      min-width: 0;
+    }
+    header button {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    #historyBtn {
+      width: 44px;
+      padding: 0;
+    }
+    header svg {
+      width: 19px;
+      height: 19px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+    }
     header b {
       letter-spacing: -0.6px;
     }
-    header span {
-      flex: 1;
+    ::placeholder {
+      color: #a6b0ae;
+      opacity: 1;
+    }
+    :focus-visible {
+      outline: 2px solid var(--mint);
+      outline-offset: 2px;
     }
     button,
     input,
@@ -155,7 +193,7 @@
       max-height: 44vh;
       white-space: pre-wrap;
     }
-    img {
+    #feed img {
       width: min(100%, 400px);
       display: block;
       border-radius: 9px;
@@ -186,6 +224,9 @@
       border-radius: 22px;
       padding: 22px;
     }
+    #login::backdrop {
+      background: #111516;
+    }
     dialog::backdrop {
       background: #070909d9;
     }
@@ -201,8 +242,8 @@
     dialog input {
       width: 100%;
     }
-    h1 {
-      font-size: 26px;
+    #empty h2, #login h1 {
+      font-size: clamp(22px, 6vw, 26px);
       letter-spacing: -1px;
       margin: 0;
     }
@@ -211,11 +252,38 @@
     }
     #empty {
       text-align: center;
-      margin-top: 16vh;
+      margin-top: min(16vh, 140px);
     }
-    svg {
-      width: 42px;
-      fill: var(--mint);
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 14px;
+    }
+    #unlock {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      padding: 0;
+      border: none;
+      background: none;
+    }
+    #unlock button {
+      text-align: center;
+      margin: 0;
+    }
+    #issue:not(:empty) {
+      display: block;
+      margin-top: 10px;
+      color: #ffa798;
+    }
+    @media (max-width: 380px) {
+      header { gap: 7px; padding: 8px; }
+      #create { padding-inline: 10px; }
+      header h1 { gap: 5px; }
+      header img { width: 23px; height: 23px; }
+      dialog { padding: 16px; }
+      #options { flex-wrap: wrap; }
+      #meter { margin-left: auto; }
     }
     #draft {
       white-space: pre-wrap;
@@ -428,28 +496,31 @@
     }
     #model {
       display: block;
-      max-width: 48vw;
+      font-weight: 400;
+      letter-spacing: normal;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
   </style>
   <header>
-    <button id="historyBtn" aria-label="Chats">☰</button
-    ><span
-      ><b>BlackDogBot</b><br /><small id="model">Configured agent</small></span
-    ><button id="create">＋ New</button>
+    <button id="historyBtn" aria-label="Chats">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
+    </button>
+    <h1>
+      <img src="/logo.svg" alt="" width="30" height="30" />
+      <span><b>BlackDogBot</b><small id="model">Configured agent</small></span>
+    </h1>
+    <button id="create">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M10 3v14"/></svg>
+      New
+    </button>
   </header>
   <main>
     <article>
       <section id="empty">
-        <svg viewBox="0 0 40 40">
-          <path
-            d="M3 9 15 3h10l12 6-3 15-6-8v13l-8 8-8-8V16L6 24ZM15 17v4h3v-4Zm7 0v4h3v-4Zm-6 10 4 5 4-5Z"
-            fill-rule="evenodd"
-          />
-        </svg>
-        <h1>What should I look into?</h1>
+        <img src="/logo.svg" alt="" width="48" height="48" />
+        <h2>What should I look into?</h2>
         <small id="hint">Ask a question or start a task</small>
       </section>
       <div id="feed"></div>
@@ -457,7 +528,7 @@
     </article>
   </main>
   <div id="status" role="status"></div>
-  <div id="options">
+  <div id="options" role="region" aria-label="Chat options">
     <label id="choice" hidden
       >Thinking
       <select id="effort" aria-label="Thinking level"></select></label
@@ -467,7 +538,7 @@
     <form id="compose">
       <textarea
         rows="1"
-        id="msg"
+        id="msg" aria-label="Message BlackDogBot"
         placeholder="Message BlackDogBot"
         required
       ></textarea
@@ -475,21 +546,21 @@
       ><button id="send">Send</button>
     </form>
   </footer>
-  <dialog id="login">
-    <h1>BlackDogBot</h1>
+  <dialog id="login" aria-labelledby="loginTitle">
+    <h1 id="loginTitle" class="brand"><img src="/logo.svg" alt="" width="36" height="36" />BlackDogBot</h1>
     <p>Enter your owner or guest password</p>
     <form id="unlock">
       <input
-        id="pass"
+        id="pass" aria-label="Password"
         type="password"
         placeholder="Password"
         autocomplete="current-password"
         required
       /><button>Sign in</button>
     </form>
-    <small id="issue"></small>
+    <small id="issue" role="alert"></small>
   </dialog>
-  <dialog id="passwordDialog">
+  <dialog id="passwordDialog" aria-label="Change password">
     <h2><span id="role"></span> password</h2>
     <form id="passwordForm">
       <label
@@ -522,7 +593,8 @@
     </form>
     <button id="cancelPassword">Cancel</button>
   </dialog>
-  <dialog id="drawer">
+  <dialog id="drawer" aria-label="Chats and account">
+    <h2 class="brand"><img src="/logo.svg" alt="" width="28" height="28" />BlackDogBot</h2>
     <button id="close">Close</button>
     <button id="change">Change password</button>
     <button id="logout">Sign out</button>
