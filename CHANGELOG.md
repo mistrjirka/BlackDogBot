@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.3.1
+
+- Download owner chat attachments up to 25 MiB. Files stay available after reloads. Guest accounts cannot access them.
+- Show outgoing messages immediately and combine thinking and tool progress in a single timeline. Fix missing icons, narrow layouts and the dashboard schedule display.
+- Let both web accounts change passwords. Existing passwords still work. Use a long, unique password even though the minimum is five characters.
+- Guide recurring monitors through the scheduler. Require the fields the scheduler validates and prevent duplicate recurring names in chat, ignoring case and whitespace. Existing schedules stay unchanged.
+- See the [web chat guide](https://github.com/mistrjirka/BlackDogBot/blob/v0.3.1/docs/web-chat.md) for downloads, password recovery and notifications.
+
 ## v0.3.0
 
 - Add optional web chat with owner and guest passwords, separate chat histories, sign-out and mobile controls. Guests use the model without tools.

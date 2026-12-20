@@ -32,6 +32,8 @@ Already have a checkout? Run `./install.sh` **only for a fresh installation**, n
 
 Select web chat during installation. For existing bots, [upgrade first](docs/upgrade.md), then run `python3 scripts/web-chat.py` from the new release and restart the service. Web chat is optional and defaults to loopback.
 
+The owner can [download files](docs/web-chat.md#download-files) from chat and [schedule recurring checks](docs/web-chat.md#schedule-a-recurring-check). Tool activity and thinking appear together as the bot works.
+
 Open [web chat](http://127.0.0.1:7011/). On the server, run this command as the bot account after startup to get the **owner password**.
 
 ```sh

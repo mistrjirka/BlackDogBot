@@ -18,7 +18,7 @@ downloaded script pins that release's full commit ID. It clones a Git checkout
 and runs the interactive installer as your ordinary user. It requires a terminal
 and refuses existing configuration or source destinations.
 
-To select one version, replace `latest/download` with `download/v0.3.0`.
+To select one version, replace `latest/download` with `download/v0.3.1`.
 An explicit `BLACKDOGBOT_REF` overrides the installer pin. Use that override
 only when you intend to run a different reviewed tag, branch, or full commit.
 
@@ -39,7 +39,7 @@ python3 /tmp/blackdogbot-upgrade.py apply --repo /absolute/path/to/BlackDogBot
 The script uses Python's standard library. It can run before the old checkout has
 the new package command. It resolves the latest stable tag to an exact commit,
 then uses the candidate's migration and validation tools. Pass
-`--revision v0.3.0` to choose one version explicitly.
+`--revision v0.3.1` to choose one version explicitly.
 
 See [upgrading](upgrade.md) for supported service layouts, administrator
 handoff, and recovery. Never rerun the fresh installer over an existing data root.
@@ -66,8 +66,8 @@ Their source of trust is the same GitHub release as the scripts.
 5. Push the tag.
 
 ~~~sh
-git tag -a v0.3.0 -m "BlackDogBot v0.3.0"
-git push origin v0.3.0
+git tag -a v0.3.1 -m "BlackDogBot v0.3.1"
+git push origin v0.3.1
 ~~~
 
 The release workflow calls the same CI workflow on the tagged commit. It checks
@@ -88,7 +88,7 @@ are not silently replaced and tags are not moved.
 Release preparation can be inspected locally without publication:
 
 ~~~sh
-python3 scripts/release.py prepare --tag v0.3.0 --output /absolute/new/output-directory
+python3 scripts/release.py prepare --tag v0.3.1 --output /absolute/new/output-directory
 ~~~
 
 The output directory must not exist. The tracked checkout must be clean and
