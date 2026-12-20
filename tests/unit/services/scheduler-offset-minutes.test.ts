@@ -118,30 +118,23 @@ describe("SchedulerService interval scheduling", () => {
 
   describe("interval runtime behavior for interval tasks", () => {
     it("should schedule first run from day-start offset rather than creation time", async () => {
-      const task = createIntervalTask({
-        taskId: "offset-delay-test",
-        name: "Offset Delay Test",
-        every: {
-          hours: 0,
-          minutes: 1,
-        },
-        offsetFromDayStart: {
-          hours: 0,
-          minutes: 1,
-        },
-      });
-
-      await scheduler.addTaskAsync(task);
-
-      // First run should not run immediately.
-      expect(mockExecutor).not.toHaveBeenCalled();
-
-      // Wait 500ms - should still not have run.
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      expect(mockExecutor).not.toHaveBeenCalled();
-
-      // Clean up
-      await scheduler.removeTaskAsync("offset-delay-test");
+      vi.useFakeTimers({ now: Date.parse("2026-12-20T20:29:59.652Z") });
+      try {
+        const task = createIntervalTask({
+          taskId: "offset-delay-test",
+          name: "Offset Delay Test",
+          every: { hours: 0, minutes: 1 },
+          offsetFromDayStart: { hours: 0, minutes: 1 },
+        });
+        await scheduler.addTaskAsync(task);
+        await vi.advanceTimersByTimeAsync(347);
+        expect(mockExecutor).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(mockExecutor).toHaveBeenCalledTimes(1);
+      } finally {
+        await scheduler.removeTaskAsync("offset-delay-test");
+        vi.useRealTimers();
+      }
     });
 
     it("should run repeatedly for short every intervals", async () => {
