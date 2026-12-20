@@ -44,7 +44,7 @@ async function api(path, body) {
       res.status === 403
         ? "Check your current password."
         : res.status === 422
-          ? "Choose a different password with at least 12 characters."
+          ? "Choose a different password with at least 5 characters."
           : "Could not save. Please retry.",
     );
   if (!res.ok)

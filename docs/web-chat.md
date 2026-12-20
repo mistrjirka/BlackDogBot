@@ -47,7 +47,7 @@ Guest chats use a separate folder. The guest cannot read owner history through t
 
 ## Change or reset a password
 
-Sign in with the password for the account you want to update. Open **☰ → Change password**, enter the current password and confirm a new one of 12 to 256 characters. Saving keeps this login active and signs out other sessions for this account. The two accounts must use different passwords.
+Sign in with the password for the account you want to update. Open **☰ → Change password**, enter the current password and confirm a new one of 5 to 256 characters. Saving keeps this login active and signs out other sessions for this account. The two accounts must use different passwords.
 
 After a change the file contains a salted password hash beginning with `scrypt-v1:`. It cannot show the chosen password. Keep the file private. If you downgrade to a release predating custom passwords, reset both password files first.
 

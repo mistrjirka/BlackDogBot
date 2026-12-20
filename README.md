@@ -38,7 +38,7 @@ Open [web chat](http://127.0.0.1:7011/). On the server, run this command as the 
 cat ~/.blackdogbot/web/password
 ```
 
-After signing in, use **☰ → Change password** to choose your own password of at least 12 characters. The file shows the initial password only until you change it. Afterward it contains a hash. See [password recovery](docs/web-chat.md#change-or-reset-a-password) if you forget it.
+After signing in, use **☰ → Change password** to choose your own password of at least 5 characters. The file shows the initial password only until you change it. Afterward it contains a hash. See [password recovery](docs/web-chat.md#change-or-reset-a-password) if you forget it.
 
 The password selects the account. The owner has full bot tools, including host commands. To add a second person with separate history and model chat only, run these commands from the new release directory after active tasks finish.
 

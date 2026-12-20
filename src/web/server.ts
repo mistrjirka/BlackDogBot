@@ -24,6 +24,8 @@ import {
 } from "./events.js";
 import { McpService } from "../services/mcp.service.js";
 
+const minimumPasswordLength = 5;
+
 export async function startWeb(host: string, port: number, model: string) {
   const dir = join(getBaseDir(), "web");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -33,7 +35,7 @@ export async function startWeb(host: string, port: number, model: string) {
       mode: 0o600,
     });
   const secret = readFileSync(password, "utf8").trim();
-  if (secret.length < 16) throw Error("Set a longer web password");
+  if (secret.length < minimumPasswordLength) throw Error("Set a longer web password");
   const sessions = new Map<string, { account: Account; expires: number }>();
 
   const guestDir = join(dir, "guest");
@@ -45,7 +47,7 @@ export async function startWeb(host: string, port: number, model: string) {
     : "";
   if (
     existsSync(guestFile) &&
-    (guestSecret.length < 16 || guestSecret === secret)
+    (guestSecret.length < minimumPasswordLength || guestSecret === secret)
   )
     throw Error("Invalid guest password");
   const keys = { owner: secret, guest: guestSecret };
@@ -151,7 +153,7 @@ export async function startWeb(host: string, port: number, model: string) {
         const { current, next } = data;
         if (
           typeof next !== "string" ||
-          next.trim().length < 12 ||
+          next.trim().length < minimumPasswordLength ||
           next.length > 256
         )
           return end({}, 422);
