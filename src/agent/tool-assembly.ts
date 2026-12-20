@@ -1,3 +1,4 @@
+import { webTools } from "../web/events.js";
 import type { Tool, ToolExecutionOptions, ToolSet } from "ai";
 import {
   thinkTool,
@@ -123,7 +124,8 @@ export async function assembleToolsForChat(
     attachDelegateAgentTool(filteredTools, aiProviderService.getModel(), subSteps);
   }
   // Canonical order is essential to llama.cpp prompt-prefix cache reuse.
-  return conciseToolDescriptions(canonicalToolCatalog(filteredTools));
+  const catalog = conciseToolDescriptions(canonicalToolCatalog(filteredTools));
+  return platform === "api" && chatId.startsWith("web-") ? webTools(catalog) : catalog;
 }
 
 /**

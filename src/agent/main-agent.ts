@@ -1,3 +1,4 @@
+import { webRun } from "../web/events.js";
 
 import { ToolSet, LanguageModel, ToolLoopAgent, type ModelMessage } from "ai";
 
@@ -742,6 +743,19 @@ export class MainAgent extends BaseAgentBase {
          userModelMessage,
          aiProviderService,
          async (input: { messages: ModelMessage[]; abortSignal: AbortSignal }): Promise<IGenerateCallOutput> => {
+           const report = webRun.getStore();
+           if (report) {
+             const stream = await activeAgent.stream(input);
+             let draft = "";
+             for await (const part of stream.fullStream) {
+               if (part.type === "error") throw part.error;
+               if (part.type === "start-step") { draft = ""; report("draft", ""); }
+               if (part.type === "text-delta") { draft += part.text; report("draft",draft); }
+               if (part.type === "abort") throw input.abortSignal.reason ?? new Error("Stopped");
+             }
+             return {text: await stream.text, steps: await stream.steps, totalUsage: await stream.totalUsage,
+                     usage: await stream.usage, response:{messages:(await stream.response).messages}};
+           }
            const response = await activeAgent.generate({
              messages: input.messages,
              abortSignal: input.abortSignal,

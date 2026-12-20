@@ -342,3 +342,12 @@ class RecoveryTests(UpgradeFixture):
 
 if __name__ == '__main__':
     unittest.main()
+
+class LegacyEntryTests(unittest.TestCase):
+    def test_relative_build_layouts(self):
+        account = SimpleNamespace(pw_name='owner', pw_uid=1000, pw_gid=1000)
+        for entry in ("dist/index.js", "dist/src/index.js", "src/index.ts"):
+            unit = {"ExecStart":"{ path=/usr/bin/node ; argv[]=/usr/bin/node " + entry + " ; }",
+                    "WorkingDirectory":"/srv/bot"}
+            upgrade.validate_simple_unit(unit,"user",account)
+            self.assertEqual(upgrade.stopped_source_entry(unit),Path("/srv/bot")/entry)

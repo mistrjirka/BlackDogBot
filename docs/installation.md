@@ -1,5 +1,7 @@
 # BlackDogBot Installation Guide
 
+[Optional web chat](web-chat.md) uses the configured bot and browser tools. Existing installations can enable it after upgrading without rerunning the installer.
+
 ## Requirements
 
 - Linux with a systemd user session

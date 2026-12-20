@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,interactive-widget=resizes-content"
+  /><title>BlackDogBot</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    :root {
+      color-scheme: dark;
+      --mint: #a2e8c1;
+      --muted: #a6b0ae;
+      --edge: #303638;
+      background: #111516;
+      color: #ecf0ee;
+      font: 16px/1.6 system-ui;
+    }
+    body {
+      margin: 0;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    header,
+    footer,
+    form {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header {
+      padding: 10px 4%;
+      border-bottom: 1px solid var(--edge);
+    }
+    header b {
+      letter-spacing: -0.6px;
+    }
+    header span {
+      flex: 1;
+    }
+    button,
+    input,
+    textarea {
+      font: inherit;
+      color: inherit;
+      border: none;
+      border-radius: 12px;
+      padding: 9px 14px;
+      background: #242a2c;
+      min-width: 0;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover {
+      filter: brightness(1.2);
+    }
+    main {
+      flex: 1;
+      overflow: auto;
+    }
+    article,
+    footer {
+      width: min(94%, 820px);
+      margin: auto;
+    }
+    article {
+      padding: 24px 4px;
+      overflow-wrap: anywhere;
+    }
+    footer {
+      padding: 10px 0 max(16px, env(safe-area-inset-bottom));
+    }
+    form {
+      background: #1b2022;
+      padding: 7px;
+      border-radius: 20px;
+      border: 1px solid #394343;
+      flex: 1;
+      min-width: 0;
+    }
+    textarea {
+      resize: none;
+      flex: 1;
+      background: none;
+      outline: none;
+      line-height: 1.45;
+      max-height: 28vh;
+    }
+    form:focus-within {
+      border-color: var(--mint);
+    }
+    form button {
+      background: var(--mint);
+      color: #15271f;
+      font-weight: 650;
+    }
+    #stop {
+      background: #4b2824;
+      color: #ffb6a8;
+    }
+    small,
+    summary,
+    #status {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    #status {
+      text-align: center;
+    }
+    #status:empty {
+      display: none;
+    }
+    a,
+    strong,
+    summary:hover {
+      color: var(--mint);
+    }
+    .user {
+      width: fit-content;
+      margin: 24px 0 18px auto;
+      max-width: 90%;
+      background: #243a33;
+      border-radius: 18px 18px 4px 18px;
+      padding: 11px 16px;
+      white-space: pre-wrap;
+    }
+    details {
+      margin: 6px 0;
+      background: #191e20;
+      border: 1px solid var(--edge);
+      border-radius: 12px;
+      padding: 9px 14px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    pre,
+    code {
+      font:
+        13px/1.55 ui-monospace,
+        monospace;
+      background: #0f1213;
+      padding: 3px;
+      border-radius: 6px;
+    }
+    pre {
+      padding: 12px;
+      overflow: auto;
+      max-height: 44vh;
+      white-space: pre-wrap;
+    }
+    img {
+      width: min(100%, 400px);
+      display: block;
+      border-radius: 9px;
+      margin: 10px 0;
+    }
+    table {
+      display: block;
+      overflow: auto;
+      border-collapse: collapse;
+    }
+    td,
+    th {
+      padding: 6px;
+      border: 1px solid var(--edge);
+    }
+    .error,
+    .failure {
+      color: #ffa798;
+    }
+    .note {
+      font-size: 14px;
+      color: var(--muted);
+    }
+    dialog {
+      width: min(92%, 390px);
+      border: 1px solid var(--edge);
+      background: #161b1c;
+      border-radius: 22px;
+      padding: 22px;
+    }
+    dialog::backdrop {
+      background: #070909d9;
+    }
+    dialog button {
+      display: block;
+      width: 100%;
+      margin: 7px 0;
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    dialog input {
+      width: 100%;
+    }
+    h1 {
+      font-size: 26px;
+      letter-spacing: -1px;
+      margin: 0;
+    }
+    h2 {
+      font-size: 21px;
+    }
+    #empty {
+      text-align: center;
+      margin-top: 16vh;
+    }
+    svg {
+      width: 42px;
+      fill: var(--mint);
+    }
+    #draft {
+      white-space: pre-wrap;
+    }
+  </style>
+  <header>
+    <button id="historyBtn" aria-label="Chats">☰</button
+    ><span
+      ><b>BlackDogBot</b><br /><small id="model">Configured agent</small></span
+    ><button id="create">＋ New</button>
+  </header>
+  <main>
+    <article>
+      <section id="empty">
+        <svg viewBox="0 0 40 40">
+          <path
+            d="M3 9 15 3h10l12 6-3 15-6-8v13l-8 8-8-8V16L6 24ZM15 17v4h3v-4Zm7 0v4h3v-4Zm-6 10 4 5 4-5Z"
+            fill-rule="evenodd"
+          />
+        </svg>
+        <h1>What should I look into?</h1>
+        <small>Ask a question or start a task</small>
+      </section>
+      <div id="feed"></div>
+      <div id="draft"></div>
+    </article>
+  </main>
+  <div id="status" role="status"></div>
+  <footer>
+    <form id="compose">
+      <textarea
+        rows="1"
+        id="msg"
+        placeholder="Message BlackDogBot"
+        required
+      ></textarea
+      ><button type="button" id="stop" hidden>Stop</button
+      ><button id="send">Send</button>
+    </form>
+  </footer>
+  <dialog id="login">
+    <h1>BlackDogBot</h1>
+    <p>Sign in to your bot</p>
+    <form id="unlock">
+      <input
+        id="pass"
+        type="password"
+        placeholder="Access key"
+        autocomplete="current-password"
+        required
+      /><button>Sign in</button>
+    </form>
+    <small id="issue"></small>
+  </dialog>
+  <dialog id="drawer">
+    <button id="close">Close</button>
+    <h2>Chats</h2>
+    <section id="chats"></section>
+  </dialog>
+  <script type="module" src="/app.js"></script>
+</html>

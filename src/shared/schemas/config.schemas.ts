@@ -54,8 +54,8 @@ const openAiCompatibleSchema = z.object({
   baseUrl: z.string()
     .url()
     .describe("Base URL of the OpenAI-compatible endpoint"),
-  apiKey: z.string()
-    .min(1)
+  // Older installers serialized the optional key as YAML null.
+  apiKey: z.preprocess(value => value == null || value === "" ? "local" : value, z.string().min(1))
     .describe("API key for the endpoint"),
   model: z.string()
     .min(1)

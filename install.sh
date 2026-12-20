@@ -492,6 +492,10 @@ create_systemd_service() {
     print_info "For boot before login, optionally run: sudo loginctl enable-linger $(id -un)"
 }
 
+yaml_string() {
+    printf '%s' "$1" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read(),ensure_ascii=False))'
+}
+
 create_config() {
     echo -e "${YELLOW}Configuration Setup${NC}"
     echo ""
@@ -636,8 +640,8 @@ EOF
     if [ "$AI_PROVIDER" = "openrouter" ]; then
         cat >> "$CONFIG_FILE" << EOF
   openrouter:
-    apiKey: ${OPENROUTER_KEY}
-    model: ${OPENROUTER_MODEL}
+    apiKey: $(yaml_string "$OPENROUTER_KEY")
+    model: $(yaml_string "$OPENROUTER_MODEL")
     rateLimits:
       rpm: ${OPENROUTER_RPM}
       tpm: ${OPENROUTER_TPM}
@@ -645,9 +649,9 @@ EOF
     elif [ "$AI_PROVIDER" = "openai-compatible" ]; then
         cat >> "$CONFIG_FILE" << EOF
   openaiCompatible:
-    baseUrl: ${OAI_BASE_URL}
-    apiKey: ${OAI_KEY}
-    model: ${OAI_MODEL}
+    baseUrl: $(yaml_string "$OAI_BASE_URL")
+    apiKey: $(yaml_string "${OAI_KEY:-local}")
+    model: $(yaml_string "$OAI_MODEL")
     rateLimits:
       rpm: ${OAI_RPM}
       tpm: ${OAI_TPM}
@@ -655,8 +659,8 @@ EOF
     else
         cat >> "$CONFIG_FILE" << EOF
   lmStudio:
-    baseUrl: ${LMSTUDIO_BASE_URL}
-    model: ${LMSTUDIO_MODEL}
+    baseUrl: $(yaml_string "$LMSTUDIO_BASE_URL")
+    model: $(yaml_string "$LMSTUDIO_MODEL")
     rateLimits:
       rpm: ${LMSTUDIO_RPM}
       tpm: ${LMSTUDIO_TPM}
@@ -667,7 +671,7 @@ EOF
         cat >> "$CONFIG_FILE" << EOF
 
 telegram:
-  botToken: ${TELEGRAM_TOKEN}
+  botToken: $(yaml_string "$TELEGRAM_TOKEN")
 EOF
     fi
 
@@ -675,7 +679,7 @@ EOF
         cat >> "$CONFIG_FILE" << EOF
 
 discord:
-  botToken: ${DISCORD_TOKEN}
+  botToken: $(yaml_string "$DISCORD_TOKEN")
 EOF
     fi
 
@@ -697,8 +701,8 @@ EOF
 EOF
     else
         cat >> "$CONFIG_FILE" << EOF
-  embeddingOpenRouterApiKey: ${EMBEDDING_OR_KEY}
-  embeddingOpenRouterModel: ${EMBEDDING_OR_MODEL}
+  embeddingOpenRouterApiKey: $(yaml_string "$EMBEDDING_OR_KEY")
+  embeddingOpenRouterModel: $(yaml_string "$EMBEDDING_OR_MODEL")
 EOF
     fi
 
@@ -901,9 +905,9 @@ print_summary() {
 preflight_fresh_install() {
     # This interactive wizard is NOT an updater. Re-running it used to
     # overwrite config.yaml, Docker Compose and secret files on the host.
-    if [[ -e "$CONFIG_FILE" || -e "$COMPOSE_FILE" ]]; then
+    if [[ -e "$CONFIG_FILE" || -L "$CONFIG_FILE" || -e "$COMPOSE_FILE" || -L "$COMPOSE_FILE" || -e "$HOME/.betterclaw/config.yaml" || -e "${CONFIG_FILE%/*}/docker-compose.yml" ]]; then
         print_error "Existing BlackDogBot configuration detected. Refusing destructive reinstall."
-        print_info "Use the guarded self-update procedure in docs/guarded-self-update.md instead."
+        print_info "Use scripts/upgrade.py plan as described in docs/upgrade.md."
         print_info "For MCP/Docker changes use the mcp-management or container-maintenance skill."
         return 1
     fi
@@ -920,6 +924,9 @@ main() {
     create_docker_compose
     create_config
     create_directories
+    if prompt_yesno "Enable password-protected web chat on 127.0.0.1:7011 with full bot tools?" "n"; then
+        python3 "$(get_script_dir)/scripts/web-chat.py" --data-dir "$CONFIG_DIR"
+    fi
     register_playwright_mcp
     copy_default_prompts
     start_docker_services

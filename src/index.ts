@@ -1,3 +1,4 @@
+import { existsSync as webExists, readFileSync as readWebFile } from "node:fs";
 import "./env.js";
 import { createServer } from "node:http";
 import fs from "node:fs/promises";
@@ -52,6 +53,11 @@ async function mainAsync(): Promise<void> {
   const stopDuringStartup = (): never => process.exit(1);
   process.on("SIGINT", stopDuringStartup);
   process.on("SIGTERM", stopDuringStartup);
+  const webFile = path.join(getBaseDir(), "web-chat.json");
+  const webSettings = webExists(webFile) ? JSON.parse(readWebFile(webFile, "utf8")) : {};
+  const webHost = process.env.WEB_CHAT_HOST || webSettings.host;
+  const webPort = Number(process.env.WEB_CHAT_PORT || webSettings.port || 7011);
+  if (webHost && (!Number.isInteger(webPort) || webPort < 1024 || webPort > 65535)) throw Error("Invalid web port");
   const activation = await StartupActivationGate.createAsync(getBaseDir());
   await assertDatabasePathMigrationReadyAsync(getBaseDir());
   await prepareRuntimeDataAsync(getBaseDir());
@@ -189,10 +195,12 @@ async function mainAsync(): Promise<void> {
   });
   await new Promise<void>((resolve, reject): void => {
     httpServer.once("error", reject);
-    httpServer.listen(BRAIN_INTERFACE_PORT, (): void => {
+    const ready = (): void => {
       httpServer.off("error", reject);
       resolve();
-    });
+    };
+    if (webHost) httpServer.listen(BRAIN_INTERFACE_PORT, "127.0.0.1", ready);
+    else httpServer.listen(BRAIN_INTERFACE_PORT, ready);
   });
   logger.info("BrainInterface port bound.", { port: BRAIN_INTERFACE_PORT });
 
@@ -440,6 +448,12 @@ async function mainAsync(): Promise<void> {
     config.brainInterface.jwtAudience,
   );
   processingEnabled = true;
+  if (webHost) {
+    const { startWeb } = await import("./web/server.js");
+    const model = config.ai.provider === "openai-compatible" ? config.ai.openaiCompatible?.model
+      : config.ai.provider === "openrouter" ? config.ai.openrouter?.model : config.ai.lmStudio?.model;
+    await startWeb(webHost, webPort, model || config.ai.provider);
+  }
   await activation.markActiveAsync();
   logger.info("BlackDogBot daemon is running.");
   reportServiceReadiness("daemon", "ready");

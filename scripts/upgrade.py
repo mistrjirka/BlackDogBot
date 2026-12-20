@@ -336,7 +336,7 @@ def validate_simple_unit(properties: dict, scope: str, account) -> None:
     arguments = shlex.split(match.group(1))
     allowed = any(
         item.endswith("/scripts/launch.sh") or item.endswith("/src/index.ts") or item.endswith("/dist/index.js")
-        or item == "src/index.ts" or item.endswith("/blackdogbot/launch-stable.sh")
+        or item in ("src/index.ts", "dist/index.js", "dist/src/index.js", "scripts/launch.sh") or item.endswith("/blackdogbot/launch-stable.sh")
         or item.endswith("/blackdogbot/launch-upgrade.py")
         for item in arguments
     )

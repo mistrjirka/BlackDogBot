@@ -1,5 +1,7 @@
 # Upgrade an existing installation
 
+[Optional web chat](web-chat.md) uses the configured bot and browser tools. Existing installations can enable it after upgrading without rerunning the installer.
+
 Use `upgrade.py` for an existing bot. `install.sh` remains a fresh-install command and does not replace an existing configuration.
 
 ## Normal upgrade

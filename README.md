@@ -1,6 +1,8 @@
 # BlackDogBot
 
-**Self-hosted AI assistant for Linux**, controlled through Telegram or Discord. BlackDogBot can use tools, browse the web, manage files, load reusable skills, and run scheduled tasks. It works with OpenAI-compatible local model servers as well as supported hosted providers.
+[Optional web chat](docs/web-chat.md) uses the configured bot and browser tools. Existing installations can enable it after upgrading without rerunning the installer.
+
+**Self-hosted AI assistant for Linux**, controlled through web chat, Telegram or Discord. BlackDogBot can use tools, browse the web, manage files, load reusable skills, and run scheduled tasks. It works with OpenAI-compatible local model servers as well as supported hosted providers.
 
 BlackDogBot runs under your **systemd user session**. Its optional web services use Docker, and application updates use a tested release snapshot. Failed candidate validation can restore the previous release before message and task processing starts.
 

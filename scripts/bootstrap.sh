@@ -83,7 +83,8 @@ if [ -e "$DEST" ] || [ -L "$DEST" ]; then
   echo "For updates use upgrade.py, not the installer." >&2
   exit 1
 fi
-if [ -e "$HOME/.blackdogbot/config.yaml" ] || [ -L "$HOME/.blackdogbot/config.yaml" ] ||
+if [ -e "$HOME/.betterclaw/config.yaml" ] || [ -e "$HOME/.blackdogbot/docker-compose.yml" ] ||
+   [ -e "$HOME/.blackdogbot/config.yaml" ] || [ -L "$HOME/.blackdogbot/config.yaml" ] ||
    [ -e "$HOME/.blackdogbot/docker-compose.yaml" ] || [ -L "$HOME/.blackdogbot/docker-compose.yaml" ]; then
   echo "Existing BlackDogBot install detected; refusing to overwrite it." >&2
   exit 1
