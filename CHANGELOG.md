@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.3
+
+- Simulate Docker updates during activation tests. Running the upgrade checks no longer triggers real container updates or their Telegram notifications. The 180-second limit for the Python suite is unchanged.
+
 ## v0.3.2
 
 - Preserve MCP tool choices declared with `anyOf`. Browser tools now show the model which browser names are valid and reject invalid values before calling the browser.
