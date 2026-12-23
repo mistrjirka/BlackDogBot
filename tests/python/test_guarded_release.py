@@ -19,6 +19,11 @@ class GuardedReleaseTests(unittest.TestCase):
         self.state = Path(self.tmp.name)
         self.data = self.state / "data"
         self.data.mkdir()
+        # Activation looks for the real Docker updater in the user's home,
+        # even when the release state and bot data are temporary.
+        containers = patch.object(guard, "update_docker_services", return_value={"status": "simulated"})
+        self.container_updates = containers.start()
+        self.addCleanup(containers.stop)
         data_check = patch.object(guard, "validate_service_data_directory")
         data_check.start()
         self.addCleanup(data_check.stop)
@@ -103,6 +108,7 @@ class GuardedReleaseTests(unittest.TestCase):
             healthy = guard.activate(self.state, "blackdogbot.service", self.new_sha, None, timeout=3, data_dir=self.data)
         self.assertTrue(healthy)
         restart.assert_called_once()
+        self.container_updates.assert_called_once_with(self.state, None)
         self.assertEqual((self.state / "current").resolve(), self.new)
         self.assertTrue(self.old.exists())
         self.assertEqual(json.loads((self.state / "reports" / "latest.json").read_text())["status"], "healthy")
