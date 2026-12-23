@@ -6,6 +6,7 @@ import { z } from "zod";
  *
  * Supported types:
  * - string, number, integer, boolean, null
+ * - string enums and anyOf alternatives
  * - array (with items)
  * - object (with properties)
  * - required fields
@@ -14,8 +15,8 @@ import { z } from "zod";
  *
  * Not supported:
  * - $ref, $schema, definitions
- * - Pattern matching, min/max length, enum
- * - OneOf, anyOf, allOf
+ * - Pattern matching, min/max length
+ * - oneOf, allOf
  */
 
 type JsonSchema = Record<string, unknown>;
@@ -66,6 +67,20 @@ function normalizeStrictObjectSchema(schema: JsonSchema): JsonSchema {
 export function jsonSchemaToZod(schema: JsonSchema | undefined | null): z.ZodType {
   if (!schema || typeof schema !== "object") {
     return z.unknown();
+  }
+
+  // MCP servers often wrap an enum and null in anyOf. Keep both choices
+  // visible to the model and validate the same choices before execution.
+  if (Array.isArray(schema.anyOf)) {
+    const alternatives = schema.anyOf.map(jsonSchemaToZod);
+    const [first, second, ...rest] = alternatives;
+    if (!first) return z.never();
+    const union = second ? z.union([first, second, ...rest]) : first;
+    const { anyOf: _alternatives, ...siblings } = schema;
+    if (siblings.type || siblings.enum || siblings.properties) {
+      return jsonSchemaToZod(siblings).and(union);
+    }
+    return union;
   }
 
   // Preserve literal string enum constraints from MCP tool schemas. Without

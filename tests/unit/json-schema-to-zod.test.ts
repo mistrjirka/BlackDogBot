@@ -1,7 +1,40 @@
+import { asSchema } from "ai";
 import { describe, it, expect } from "vitest";
 import { jsonSchemaToZod, createOutputZodSchema } from "../../src/utils/json-schema-to-zod.js";
 
 describe("jsonSchemaToZod", () => {
+  it("preserves nullable browser choices in the model schema and validates calls", () => {
+    const tool = jsonSchemaToZod({
+      type: "object",
+      properties: {
+        browser: {
+          anyOf: [{ type: "string", enum: ["main", "support"] }, { type: "null" }],
+          default: null,
+        },
+      },
+    });
+    expect(asSchema(tool).jsonSchema).toMatchObject({
+      properties: { browser: { anyOf: [
+        { type: "string", enum: ["main", "support"] }, { type: "null" },
+      ] } },
+    });
+    for (const input of [{}, { browser: null }, { browser: "main" }, { browser: "support" }]) {
+      expect(tool.parse(input)).toEqual(input);
+    }
+    for (const browser of [{}, false, true, ">main"]) {
+      expect(tool.safeParse({ browser }).success).toBe(false);
+    }
+  });
+
+  it("honors sibling constraints and single or nested alternatives", () => {
+    const schema = jsonSchemaToZod({
+      type: "string",
+      anyOf: [{ anyOf: [{ enum: ["main"] }, { type: "null" }, { type: "number" }] }],
+    });
+    expect(schema.parse("main")).toBe("main");
+    for (const value of ["other", null, 2]) expect(schema.safeParse(value).success).toBe(false);
+  });
+
   describe("primitive types", () => {
     it("should convert string type", () => {
       const schema = { type: "string" };

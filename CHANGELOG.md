@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.2
+
+- Preserve MCP tool choices declared with `anyOf`. Browser tools now show the model which browser names are valid and reject invalid values before calling the browser.
+
 ## v0.3.1
 
 - Download owner chat attachments up to 25 MiB. Files stay available after reloads. Guest accounts cannot access them.
