@@ -76,7 +76,22 @@ interface RepeatedResult {
 }
 
 export function resultAdvicePrefix(name: string): string {
-  return DUPLICATE_ADVICE_PREFIX + name + " returned identical output ";
+  return DUPLICATE_ADVICE_PREFIX + name + " returned equivalent results ";
+}
+
+// A rolling event listing can refresh timestamps, order and frequencies
+// without surfacing a new event type. Only fold rows consisting entirely
+// of an ISO timestamp and one label. Keep measurements and free text exact.
+function commandOutputKey(stdout: string): string | string[] {
+  const rows = stdout.trim().split(/\r?\n/);
+  if (rows.length < 2) return stdout;
+  const labels = new Set<string>();
+  for (const row of rows) {
+    const event = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+([A-Za-z][\w.-]*)$/.exec(row);
+    if (!event) return stdout;
+    labels.add(event[1]);
+  }
+  return [...labels].sort();
 }
 
 function resultKey(name: string, input: unknown, output: unknown): string | null {
@@ -93,7 +108,7 @@ function resultKey(name: string, input: unknown, output: unknown): string | null
       !("timedOut" in output && output.timedOut) && !("truncated" in output && output.truncated)) {
     // Exclude common status checks. Native get/list/wait tools never enter this path.
     if (/\b(?:status|is-active|pgrep|poll|watch|wait|sleep|tail|ps)\b/i.test(input.command)) return null;
-    return JSON.stringify([name, commandKey(input), output.stdout, "stderr" in output ? output.stderr : ""]);
+    return JSON.stringify([name, commandKey(input), commandOutputKey(output.stdout), "stderr" in output ? output.stderr : ""]);
   }
   return null;
 }
@@ -180,17 +195,53 @@ function wasAdvised(key: string, messages: ModelMessage[]): boolean {
   return false;
 }
 
-export function returnedToBlockedCommand(messages: ModelMessage[]): boolean {
+function blockedCommandKey(messages: ModelMessage[]): string | null {
   const last = messages.at(-1);
   const call = messages.at(-2);
-  if (last?.role !== "tool" || call?.role !== "assistant" || !Array.isArray(call.content)) return false;
+  if (last?.role !== "tool" || call?.role !== "assistant" || !Array.isArray(call.content)) return null;
   const calls = call.content.filter(part => part.type === "tool-call");
-  if (calls.length !== 1 || calls[0].toolName !== "run_cmd") return false;
+  if (calls.length !== 1 || calls[0].toolName !== "run_cmd") return null;
   const key = commandKey(calls[0].input);
-  return !!key && last.content.some(part => part.type === "tool-result" && part.toolCallId === calls[0].toolCallId &&
+  return last.content.some(part => part.type === "tool-result" && part.toolCallId === calls[0].toolCallId &&
     part.output.type === "json" && !!part.output.value && typeof part.output.value === "object" &&
-    "error" in part.output.value && part.output.value.error === BLOCKED_COMMAND_ERROR) &&
-    wasAdvised(key, messages.slice(0, -2));
+    "error" in part.output.value && part.output.value.error === BLOCKED_COMMAND_ERROR) ? key : null;
+}
+
+export function returnedToBlockedCommand(messages: ModelMessage[]): boolean {
+  const key = blockedCommandKey(messages);
+  return !!key && wasAdvised(key, messages.slice(0, -2));
+}
+
+// A blocked retry after two successful runs is a separate signal from
+// identical output. Live feeds can change on every read. Only intervene
+// after the executor has already refused a duplicate, never on a new result.
+export function recurringBlockedCommand(messages: ModelMessage[]): boolean {
+  const key = blockedCommandKey(messages);
+  if (!key) return false;
+  const results = new Map<string, unknown>();
+  let remaining = RESULT_WINDOW - 1;
+  let successes = 0;
+  for (let i = messages.length - 3; i >= 0 && remaining > 0; --i) {
+    const m = messages[i];
+    if (m.role === "user") break;
+    if (m.role === "tool") {
+      for (const part of m.content) {
+        if (part.type === "tool-result" && part.toolName === "run_cmd" && part.output.type === "json") {
+          results.set(part.toolCallId, part.output.value);
+        }
+      }
+    }
+    if (m.role !== "assistant" || isAdvice(m)) continue;
+    if (!Array.isArray(m.content)) break;
+    for (const call of m.content.filter(p => p.type === "tool-call").reverse()) {
+      if (remaining-- <= 0) break;
+      if (call.toolName !== "run_cmd" || commandKey(call.input) !== key) continue;
+      const value = results.get(call.toolCallId);
+      results.delete(call.toolCallId);
+      if (resultKey(call.toolName, call.input, value) && ++successes >= 2) return true;
+    }
+  }
+  return false;
 }
 
 export function latestUserTask(messages: ModelMessage[]): string {

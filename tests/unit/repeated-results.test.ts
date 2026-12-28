@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generateText, Output, tool, type ModelMessage } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { z } from "zod";
-import { repeatedResult, resultAdvicePrefix, withLoopAdvice } from "../../src/utils/prepare-step.js";
+import { recurringBlockedCommand, BLOCKED_COMMAND_ERROR, isRepeatedCommand, returnedToBlockedCommand, repeatedResult, resultAdvicePrefix, withLoopAdvice } from "../../src/utils/prepare-step.js";
 import { CHECKPOINT_SCHEMA } from "../../src/utils/checkpoint-compaction.js";
 import { BaseAgentBase } from "../../src/agent/base-agent.js";
 
@@ -57,6 +57,42 @@ describe("recent successful results", () => {
     expect(repeatedResult(calls("systemctl status receiver"))).toBeNull();
     expect(repeatedResult(calls("curl http://localhost/status"))).toBeNull();
     expect(repeatedResult(["1","2","3"].flatMap(other))).toBeNull();
+  });
+
+  it("detects rolling timestamped listings without hiding new labels or measurements", () => {
+    const listing = (id: string, labels: string[], command = "curl /events") =>
+      pair(id, "run_cmd", { command }, { exitCode: 0, stdout: labels.map((label, i) =>
+        `2026-12-28T23:0${id}:0${i}.123456+00:00 ${label}`).join("\r\n") });
+    const first = [user, ...listing("1", ["Alpha", "Beta-2", "Alpha"]), ...other("a"),
+      ...listing("2", ["Beta-2", "Alpha", "Beta-2"]), ...other("b")];
+    const third = [...first, ...listing("3", ["Alpha", "Beta-2", "Alpha"])];
+    expect(repeatedResult(third)?.count).toBe(3);
+    const advised = withLoopAdvice(third, resultAdvicePrefix("run_cmd") + "3 times");
+    expect(repeatedResult([...advised, ...other("c"), ...listing("4", ["Beta-2", "Alpha"])])?.advised).toBe(true);
+    expect(repeatedResult([...first, ...listing("3", ["Alpha", "Beta-2", "Gamma"])])).toBeNull();
+    expect(repeatedResult([...first, ...listing("3", ["Beta-2", "Alpha"], "curl /other")])).toBeNull();
+    for (const labels of [["12", "13"], ["Alpha 12", "Beta-2 13"], ["Alpha", "error: offline"]]) {
+      expect(repeatedResult(["1", "2", "3"].flatMap(id => listing(id, labels)))).toBeNull();
+    }
+  });
+
+  it("redirects a blocked third attempt even when a live feed changes", () => {
+    const query = { command: "curl /events" };
+    const read = (id: string, args = query) => pair(id, "run_cmd", args, { exitCode: 0, stdout: id });
+    const blocked = (id: string, args = query) => pair(id, "run_cmd", args, { error: BLOCKED_COMMAND_ERROR });
+    const history = [user, ...read("a"), ...other("b"), ...read("c")];
+    const retry = [...history, ...blocked("d")];
+    expect(recurringBlockedCommand(history)).toBe(false);
+    expect(recurringBlockedCommand(retry)).toBe(true);
+    expect(recurringBlockedCommand([...history, user, ...blocked("d")])).toBe(false);
+    expect(recurringBlockedCommand([...history, ...blocked("d", { command: "curl /other" })])).toBe(false);
+    expect(recurringBlockedCommand([user, ...read("a"), ...blocked("b")])).toBe(false);
+    const poll = { command: "systemctl status receiver" };
+    expect(recurringBlockedCommand([user, ...read("a", poll), ...read("b", poll), ...blocked("c", poll)])).toBe(false);
+    const advised = [...withLoopAdvice(retry, "change source"), ...other("e")];
+    expect(isRepeatedCommand(query, advised)).toBe(true);
+    expect(isRepeatedCommand({ command: "curl /other" }, advised)).toBe(false);
+    expect(returnedToBlockedCommand([...advised, ...blocked("f")])).toBe(true);
   });
 
   it("removes the repeating tool for one step, restores it, then ends a recurrence", async () => {
