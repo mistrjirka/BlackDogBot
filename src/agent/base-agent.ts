@@ -17,6 +17,7 @@ import { DEFAULT_AGENT_MAX_STEPS, HARD_GATE_THRESHOLD_PERCENTAGE } from "../shar
 import {
   DUPLICATE_ADVICE_PREFIX,
   returnedToBlockedCommand,
+  recurringBlockedCommand,
   repeatedResult,
   resultAdvicePrefix,
   withLoopAdvice,
@@ -716,15 +717,19 @@ export abstract class BaseAgentBase {
         }
         const loopInfo = getDuplicateToolCallLoopInfo(stepNumber, messages);
         const repeated = repeatedResult(messages);
-        if (repeated) {
+        if (recurringBlockedCommand(messages)) {
+          logger.warn("Blocked retry of a recurring command", { stepNumber });
+          messages = withLoopAdvice(messages, DUPLICATE_ADVICE_PREFIX +
+            "This command already succeeded twice. Do not retry it. Use the existing results and check a different source or explain what remains unknown.");
+        } else if (repeated) {
           logger.warn("Repeated successful tool result", { stepNumber, ...repeated });
-          // One step away from the offending tool. A fourth identical result
+          // One step away from the offending tool. A fourth equivalent result
           // closes the turn, even if the agent alternates between two tools.
           activeToolNames = activeToolNames.filter(name => name !== repeated.toolName);
           const finish = repeated.advised || repeated.count >= 4 || activeToolNames.length === 0;
           const instruction = finish
             ? "Answer using verified results. State what remains unknown."
-            : "Use the existing result. Choose a different source or answer with what is known.";
+            : "Use the existing result. Do not retry the same query. Check a different source or answer with what is known.";
           messages = withLoopAdvice(messages, resultAdvicePrefix(repeated.toolName) +
             `${repeated.count} times in the last eight calls. ${instruction}`);
           if (finish) return { messages, activeTools: [], toolChoice: "none" as const };
