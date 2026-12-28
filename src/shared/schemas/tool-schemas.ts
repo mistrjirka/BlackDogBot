@@ -269,6 +269,9 @@ export const CRON_VALID_TOOL_NAMES = [
   "search_knowledge",
   "add_knowledge",
   "edit_knowledge",
+  "finish_task",
+  "get_run_history",
+  // Accepted only for existing schedules and older API clients.
   "send_message",
   "get_previous_message",
   "read_file",
@@ -380,14 +383,14 @@ export const addOnceToolInputSchema = z
       .min(1)
       .array()
       .min(1)
-      .describe("Tool names available to the task agent (required, at least one). Include send_message for conditional alerts."),
+      .describe("Tool names available to the task agent (required, at least one). Include finish_task for conditional alerts."),
     ...requiredDatetimeFields,
     notifyUser: z.boolean()
       .describe("Whether to send a Telegram notification when this task completes (required)"),
     messageDedupEnabled: z.boolean()
       .default(true)
       .optional()
-      .describe("Whether message deduplication is enabled for this task (default: true)"),
+      .describe("Ask the task agent to avoid repeating unchanged alerts (default: true)"),
   })
   .refine(
     (data) => _validateDate({ year: data.year, month: data.month, day: data.day }),
@@ -410,7 +413,7 @@ export const addIntervalToolInputSchema = z.object({
     .min(1)
     .array()
     .min(1)
-    .describe("Tool names available to the task agent (required, at least one). Include send_message for conditional alerts."),
+    .describe("Tool names available to the task agent (required, at least one). Include finish_task for conditional alerts."),
   every: z.object({
     hours: z.number()
       .int()
@@ -441,7 +444,7 @@ export const addIntervalToolInputSchema = z.object({
   messageDedupEnabled: z.boolean()
     .default(true)
     .optional()
-    .describe("Whether message deduplication is enabled for this task (default: true)"),
+    .describe("Ask the task agent to avoid repeating unchanged alerts (default: true)"),
 }).superRefine((data, ctx) => {
   if (data.every.hours === 24 && data.every.minutes !== 0) {
     ctx.addIssue({
@@ -486,7 +489,7 @@ export const editOnceToolInputSchema = z
       .describe("Whether the task is enabled"),
     messageDedupEnabled: z.boolean()
       .optional()
-      .describe("Whether message deduplication is enabled for this task"),
+      .describe("Ask the task agent to avoid repeating unchanged alerts"),
   })
   .refine(
     (data) => {
@@ -552,7 +555,7 @@ export const editIntervalToolInputSchema = z.object({
     .describe("Whether the task is enabled"),
   messageDedupEnabled: z.boolean()
     .optional()
-    .describe("Whether message deduplication is enabled for this task"),
+    .describe("Ask the task agent to avoid repeating unchanged alerts"),
 }).superRefine((data, ctx) => {
   if (data.every && data.every.hours === 24 && data.every.minutes !== 0) {
     ctx.addIssue({

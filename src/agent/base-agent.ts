@@ -109,6 +109,17 @@ const TOKEN_ESTIMATE_CORRECTION_WEIGHT: number = 0.30;
 
 //#region Interfaces
 
+interface AgentBuildOptions {
+  onStepAsync?: OnStepCallback;
+  getExtraTools?: () => ToolSet | null;
+  extraTools?: ToolSet;
+  getPausePromise?: () => Promise<void> | null;
+  getCreationModePrompt?: () => string | null;
+  getAbortSignal?: () => AbortSignal | null;
+  shouldTerminateRun?: () => boolean;
+  onDuplicateToolLoop?: OnDuplicateToolLoopCallback | null;
+}
+
 export interface IAgentResult {
   text: string;
   stepsCount: number;
@@ -573,15 +584,10 @@ export abstract class BaseAgentBase {
     model: LanguageModel,
     instructions: string,
     tools: ToolSet,
-    onStepAsync?: OnStepCallback,
-    getExtraTools?: () => ToolSet | null,
-    extraTools?: ToolSet,
-    getPausePromise?: () => Promise<void> | null,
-    getCreationModePrompt?: () => string | null,
-    getAbortSignal?: () => AbortSignal | null,
-    shouldTerminateRun?: () => boolean,
-    onDuplicateToolLoop?: OnDuplicateToolLoopCallback | null,
+    options: AgentBuildOptions = {},
   ): void {
+    const { onStepAsync, getExtraTools, extraTools, getPausePromise, getCreationModePrompt,
+      getAbortSignal, shouldTerminateRun, onDuplicateToolLoop } = options;
     this._shouldTerminateRunCallback = shouldTerminateRun ?? null;
     const effectiveDuplicateCallback: OnDuplicateToolLoopCallback | null =
       onDuplicateToolLoop ?? this._onDuplicateToolLoop;

@@ -56,22 +56,10 @@ export const CRON_TOOL_DESCRIPTIONS: Record<string, string> = {
     "Edit an existing knowledge document by ID. Updates content and re-embeds it. " +
     "Args: id (string, required); content (string, required); collection (string, default 'default'); metadata (object, optional).",
 
-  send_message:
-    "Send a Telegram message directly to the user who owns this agent. " +
-    "No chat ID, token, or destination config is needed — it always reaches the correct user automatically. " +
-    "On interval tasks this permission enables finish_task notifications. The agent compares prior runs. On one-time tasks two checks run before sending: " +
-    "(1) Dispatch policy decides whether sending is appropriate: required deliverables (alerts, reports, summaries requested in task instructions) may send; operational chatter (progress/debug not requested for delivery) typically does not. " +
-    "(2) Novelty comparison runs only after dispatch allows it; it compares the candidate message with previously sent messages from the same task using LLM judgment to decide if it is new enough. " +
-    "If novelty check rejects the message, send_message returns sent=false with suppressedReason='novelty' and no Telegram message is sent. " +
-    "Novelty scope is same-task stored message history (no fixed time window, limited by stored history). " +
-    "To disable novelty suppression for periodic deliverables, set messageDedupEnabled=false on the task (not a tool parameter — this is a task-level setting). Dispatch policy still applies regardless. " +
-    "Args: message (string, required).",
-
-  get_previous_message:
-    "Get previously sent messages ranked by similarity to your proposed message. " +
-    "Returns the top 10 most similar past messages (with timestamps and similarity scores). " +
-    "Interval tasks use get_run_history instead, scoped to this task. One-time search scope is vector-store history and has no fixed time window; it is limited by stored history and top-10 ranking. " +
-    "Args: message (string, required — the message you plan to send).",
+  finish_task: "End the run. Save a private summary and set notify=true with a message only for requested notifications. Listing this tool permits conditional alerts.",
+  get_run_history: "Read this task's saved runs, including silent runs. Provide runId and step to retrieve tool results.",
+  send_message: "Legacy permission for conditional notifications via finish_task.",
+  get_previous_message: "Legacy name for get_run_history.",
 
   read_file:
     "Read the contents of a file. Default location is the workspace (~/.blackdogbot/workspace/). " +

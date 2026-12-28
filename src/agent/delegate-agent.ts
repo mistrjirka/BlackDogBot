@@ -72,12 +72,7 @@ class DelegateWorkerAgent extends BaseAgentBase {
       workerOptions.model,
       "Complete the delegated task using only the provided tools. Do not delegate further. Report failures instead of inventing results.",
       workerTools,
-      workerOptions.onStepCallback,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      (): AbortSignal | null => this._abortSignal ?? null,
+      { onStepAsync: workerOptions.onStepCallback, getAbortSignal: () => this._abortSignal ?? null },
     );
   }
 

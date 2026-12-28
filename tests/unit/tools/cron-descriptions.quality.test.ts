@@ -38,10 +38,9 @@ describe("CRON_TOOL_DESCRIPTIONS quality", () => {
     expect(description).toContain("schedule");
   });
 
-  it("documents get_previous_message lookup scope", () => {
-    const description: string = CRON_TOOL_DESCRIPTIONS.get_previous_message.toLowerCase();
-    expect(description).toContain("top 10");
-    expect(description).toContain("no fixed time window");
+  it("documents task-scoped retrieval", () => {
+    expect(CRON_TOOL_DESCRIPTIONS.get_run_history).toContain("this task");
+    expect(CRON_TOOL_DESCRIPTIONS.get_run_history).toContain("step");
   });
 
   it("documents read_from_database as read-only", () => {
@@ -67,21 +66,9 @@ describe("CRON_TOOL_DESCRIPTIONS quality", () => {
     expect(description).toContain("permanently deletes");
   });
 
-  it("documents send_message novelty rejection behavior", () => {
-    const description: string = CRON_TOOL_DESCRIPTIONS.send_message.toLowerCase();
-    expect(description).toContain("suppressedreason='novelty'");
-    expect(description).toContain("sent=false");
-  });
-
-  it("documents send_message dispatch policy criteria", () => {
-    const description: string = CRON_TOOL_DESCRIPTIONS.send_message.toLowerCase();
-    expect(description).toContain("required deliverables");
-    expect(description).toContain("operational chatter");
-  });
-
-  it("documents send_message novelty scope", () => {
-    const description: string = CRON_TOOL_DESCRIPTIONS.send_message.toLowerCase();
-    expect(description).toContain("same-task stored message history");
-    expect(description).toContain("no fixed time window");
+  it("documents a single terminal delivery decision", () => {
+    expect(CRON_TOOL_DESCRIPTIONS.finish_task).toContain("notify=true");
+    expect(CRON_TOOL_DESCRIPTIONS.finish_task).toContain("private summary");
+    expect(CRON_TOOL_DESCRIPTIONS.send_message).toContain("finish_task");
   });
 });

@@ -32,7 +32,7 @@ const TOOL_DESCRIPTION: string =
   "Optional inputs: timezone. " +
   "Common intervals: every={hours:1,minutes:0}, every={hours:2,minutes:0}, every={hours:24,minutes:0}. " +
   "For ONE-TIME tasks (runs once), use add_once instead. " +
-  "send_message performs internal deduplication against previous cron messages. " +
+  "List finish_task for conditional alerts. Each job saves its own history. " +
   "If task instructions use table-storage tools, create required table(s) first using create_table, then reference explicit table names in the instructions.";
 
 //#endregion Const

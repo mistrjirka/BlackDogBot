@@ -181,8 +181,8 @@ The agent proactively manages context window usage:
 Cron tasks can broadcast to multiple channels:
 
 1. Channels opt-in via `receiveNotifications: true` in `~/.blackdogbot/channels.yaml`
-2. Cron task's `send_message` tool calls broadcast to ALL notification channels
-3. Final task result (if `notifyUser: true`) is also broadcast
+2. One-time and recurring jobs save their decisions through `finish_task`.
+3. Only an authorized `notify=true` decision broadcasts its message. The summary remains in the task journal.
 
 ## External Integrations
 

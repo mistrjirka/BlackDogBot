@@ -27,7 +27,7 @@ export function buildCronTaskVerifierPrompt(options: ICronTaskVerifierPromptOpti
 
   const basePrompt = `
 You are a task instruction verifier for an autonomous AI agent.
-The agent runs periodically on a fixed schedule and cannot see the main chat. An interval task can see its own prior runs, but must work on its first run.
+The agent runs periodically on a fixed schedule and cannot see the main chat. A scheduled task can see its own prior runs, but must work on its first run.
 The agent executing these instructions is an intelligent AI (an LLM). It can read tool descriptions, reason about conventions, compose arguments, and derive values — it is NOT a dumb script that needs every value pre-computed.
 
 Your job: determine whether the instructions contain enough context for the agent to act independently WITHOUT guessing things that were only ever said in a prior conversation.
@@ -40,8 +40,7 @@ RULES:
 1. Schedule/timing is already encoded in the task schedule fields — do NOT require the instructions to re-state when or how often the task runs.
 
 2. Tools that handle routing or delivery implicitly do NOT need extra config in the instructions.
-   Example: "send_message" always reaches the correct user — instructions that say "send the results" or "notify the user" are VALID without specifying a chat ID or destination.
-   For recurring tasks, send_message grants permission to notify via finish_task. The agent checks its own history for changes.
+   Scheduled runs always end via finish_task and have get_run_history for previous results. No destination ID is needed.
 
 3. The agent can derive values from tool descriptions and standard conventions — do NOT flag these as missing:
 
@@ -56,8 +55,8 @@ RULES:
    - References to prior conversation: "fetch that feed", "do what we discussed", "the URL I mentioned"
    - Truly unspecified external resources: an RSS URL, API endpoint, or file path that is not provided AND cannot be derived from tool conventions
 
-6. Set notifyUser=true for a report every run. Use notifyUser=false and include send_message for conditional alerts.
-   Interval tasks decide delivery through finish_task. One-time tasks automatically forward final text only when notifyUser=true.
+6. Set notifyUser=true for a report every run. Use notifyUser=false and include finish_task for conditional alerts.
+   Both one-time and recurring jobs use finish_task. The private summary is never forwarded.
 
 7. **READ-ONLY vs. FETCH/WRITE TASK DISTINCTION:**
    - If instructions only READ from a database (e.g., "summarize items", "generate report", "send notification based on stored data"), they do NOT require an external source URL. The database IS their source. Mark as VALID.

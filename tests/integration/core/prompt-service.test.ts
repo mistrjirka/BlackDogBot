@@ -217,22 +217,23 @@ describe("PromptService", () => {
 
     expect(content).toContain("search_timed");
     expect(content).toContain("schedule_create");
-    expect(content).toContain("Each interval task has its own persistent chat");
+    expect(content).toContain("Each scheduled task has its own persistent chat");
     expect(content).toContain("save a summary even when silent");
     expect(content).toContain("notifyUser=false");
     expect(content).toContain("get_timed");
     expect(content).toContain("edit_instructions");
   });
 
-  it("should include cron-agent note about messageDedupEnabled behavior", async () => {
+  it("uses one scheduled delivery contract", async () => {
     const service: PromptService = PromptService.getInstance();
 
     await service.initializeAsync();
 
     const content: string = await service.getPromptAsync("cron-agent");
 
-    expect(content).toContain("messageDedupEnabled");
-    expect(content).toContain("When disabled");
+    expect(content).toContain("finish_task");
+    expect(content).toContain("get_run_history");
+    expect(content).not.toMatch(/send_message|dispatch policy|novelty check|automatically forwarded/i);
   });
 
 

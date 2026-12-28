@@ -29,7 +29,7 @@ const TOOL_DESCRIPTION: string =
   "Only use this when the user explicitly wants one execution at a specific date/time. " +
   "Required inputs: name, description, instructions, tools, year/month/day/hour/minute, notifyUser. " +
   "For RECURRING tasks (e.g., every hour, daily), use add_interval instead. " +
-  "send_message performs internal deduplication against previous cron messages. " +
+  "List finish_task for conditional alerts. Each job saves its own history. " +
   "If task instructions use table-storage tools, create required table(s) first using create_table, then reference explicit table names in the instructions.";
 
 //#endregion Const

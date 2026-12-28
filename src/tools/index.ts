@@ -8,12 +8,9 @@ export { waitForCmdTool } from "./wait-for-cmd.tool.js";
 export { stopCmdTool } from "./stop-cmd.tool.js";
 export {
 	createSendMessageTool,
-	createSendMessageToolWithHistory,
 	type MessageSender,
-	type TaskIdProvider,
 } from "./knowledge-tool-factory.js";
 export { createSendFileTool, MAX_SEND_FILE_BYTES } from "./send-file.tool.js";
-export { createGetPreviousMessageTool } from "./get-previous-message.tool.js";
 export { modifyPromptTool } from "./modify-prompt.tool.js";
 export { listPromptsTool } from "./list-prompts.tool.js";
 export { loadSkillTool } from "./load-skill.tool.js";

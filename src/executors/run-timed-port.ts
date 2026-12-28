@@ -1,20 +1,11 @@
 import type { IAgentResult } from "../agent/base-agent.js";
-import type {
-  IExecutionContext,
-  IScheduledTask,
-  ITraceCollector,
-} from "../shared/types/index.js";
-import type {
-  MessageSender,
-  TaskIdProvider,
-} from "../tools/knowledge-tool-factory.js";
+import type { IScheduledTask, ScheduledRunOptions } from "../shared/types/index.js";
+import type { MessageSender } from "../tools/knowledge-tool-factory.js";
 
 export type RunTimedTaskExecutor = (
   task: IScheduledTask,
   sender: MessageSender,
-  taskIdProvider: TaskIdProvider,
-  executionContext: IExecutionContext,
-  traceCollector?: ITraceCollector,
+  options?: ScheduledRunOptions,
 ) => Promise<IAgentResult>;
 
 let runTimedExecutor: RunTimedTaskExecutor | null = null;

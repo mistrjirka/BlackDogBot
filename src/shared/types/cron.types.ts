@@ -59,13 +59,9 @@ export interface IScheduledTask {
   messageDedupEnabled: boolean;
 }
 
-export interface IExecutionContext {
-  toolCallHistory: string[];
+export interface ScheduledRunOptions {
   dryRun?: boolean;
-  taskName?: string;
-  taskDescription?: string;
-  taskInstructions?: string;
-  messageDedupEnabled?: boolean;
+  traceCollector?: ITraceCollector;
 }
 
 //#endregion Cron Types

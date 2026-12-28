@@ -11,8 +11,8 @@ import { AiProviderService } from "../../../src/services/ai-provider.service.js"
 import { LoggerService } from "../../../src/services/logger.service.js";
 import { PromptService } from "../../../src/services/prompt.service.js";
 import { CRON_TOOL_DESCRIPTIONS } from "../../../src/shared/constants/cron-descriptions.js";
-import type { IExecutionContext, IScheduledTask } from "../../../src/shared/types/index.js";
-import type { MessageSender, TaskIdProvider } from "../../../src/tools/index.js";
+import type { IScheduledTask } from "../../../src/shared/types/index.js";
+import type { MessageSender } from "../../../src/tools/index.js";
 import { resetSingletons } from "../../utils/test-helpers.js";
 import { parseJsonWithCommonRepairs } from "../../../src/utils/json-repair.js";
 import { normalizePromptAuditEnvelope } from "../../utils/prompt-audit-output.js";
@@ -102,7 +102,7 @@ const _CategoryDefinitions: ICategoryDefinition[] = [
   {
     key: "messaging_tools",
     goal: "Assess whether messaging descriptions make delivery and deduplication behavior understandable.",
-    toolNames: ["send_message", "get_previous_message"],
+    toolNames: ["finish_task", "get_run_history", "send_message", "get_previous_message"],
     allowedIssueTitles: [
       "ambiguous wording",
       "contradiction",
@@ -184,10 +184,6 @@ const _MessageSender: MessageSender = async (_message: string): Promise<string |
   return null;
 };
 
-const _TaskIdProvider: TaskIdProvider = (): string | null => {
-  return "prompt-audit-task";
-};
-
 let _TempDir: string;
 let _OriginalHome: string;
 
@@ -219,8 +215,8 @@ function _buildPrompt(category: ICategoryDefinition): string {
     descriptions,
     "",
     "Rules:",
-    "1) Do NOT call any tools.",
-    "2) Return ONLY valid JSON, no markdown/code fences and no extra text.",
+    "1) Call only finish_task, once, with notify=false.",
+    "2) Put ONLY valid JSON in the summary field, no markdown/code fences and no extra text.",
     "3) Evaluate only what is explicitly stated in the provided tool descriptions.",
     "4) Do NOT invent runtime behavior, tool names, policies, defaults, limits, or failure modes.",
     "5) Report an issue only if you can cite an exact phrase from the provided text as evidence.",
@@ -536,14 +532,13 @@ describe("cron-agent prompt audit", () => {
     await fs.rm(_TempDir, { recursive: true, force: true });
   }, 600000);
 
-  it("audits cron tool-description quality by category with structured output and no tool calls", async () => {
+  it("audits cron tool-description quality by category with structured output and only the terminal call", async () => {
     if (!_RunLivePromptAudit) {
       console.log("Skipping live prompt audit. Use BLACKDOGBOT_RUN_LIVE_PROMPT_AUDIT=1 with pnpm test:integration to run.");
       return;
     }
 
     const cronAgent: CronAgent = CronAgent.getInstance();
-    const executionContext: IExecutionContext = { toolCallHistory: [] };
     const results: ICategoryRunResult[] = [];
 
     for (const category of _CategoryDefinitions) {
@@ -553,11 +548,10 @@ describe("cron-agent prompt audit", () => {
       const response = await cronAgent.executeTaskAsync(
         task,
         _MessageSender,
-        _TaskIdProvider,
-        executionContext,
-        traceCollector,
+        { dryRun: true, traceCollector },
       );
 
+      expect(traceCollector.traces.map(t => t.name)).toEqual(["finish_task"]);
       console.log(`\n[PROMPT-AUDIT][${category.key}] RAW OUTPUT START`);
       console.log(response.text);
       console.log(`[PROMPT-AUDIT][${category.key}] RAW OUTPUT END\n`);
@@ -579,11 +573,6 @@ describe("cron-agent prompt audit", () => {
 
       expect(sanitized.category).toBe(category.key);
     }
-
-    // Keep explicit no-tool-call assertion for the main cron-agent path.
-    // Structured fallback uses schema_extraction utility and may employ provider tool emulation internally.
-    const totalCronAuditToolCalls: number = executionContext.toolCallHistory.length;
-    expect(totalCronAuditToolCalls).toBe(0);
 
     const summary = results.map((result: ICategoryRunResult): { category: string; good: boolean; issueCount: number } => {
       return {

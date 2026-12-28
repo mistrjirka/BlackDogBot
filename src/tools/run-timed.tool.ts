@@ -4,7 +4,6 @@ import { SchedulerService } from "../services/scheduler.service.js";
 import type { IToolCallTrace, ITraceCollector } from "../shared/types/cron.types.js";
 import { getRunTimedExecutor } from "../executors/run-timed-port.js";
 import { LoggerService } from "../services/logger.service.js";
-import type { IExecutionContext } from "../shared/types/index.js";
 import { summarizeJson } from "../utils/json-summarize.js";
 import { extractErrorMessage } from "../utils/error.js";
 import { generateId } from "../utils/id.js";
@@ -94,17 +93,6 @@ export const runTimedTool = tool({
 
         const traceCollector = new SimpleTraceCollector();
         const sentMessages: ISentMessage[] = [];
-        const executionContext: IExecutionContext = {
-          toolCallHistory: [],
-          dryRun: !input.sendToUser,
-          taskName: task.name,
-          taskDescription: task.description,
-          taskInstructions: task.instructions,
-          messageDedupEnabled: task.messageDedupEnabled,
-        };
-
-        const taskIdProvider = (): string | null => task.taskId;
-
         let messageSender: (message: string) => Promise<string | null>;
 
         if (!input.sendToUser) {
@@ -140,7 +128,7 @@ export const runTimedTool = tool({
               }
             }
             if (sent) sentMessages.push({ text: message, timestamp: new Date().toISOString() });
-            else if (task.schedule.type === "interval") throw new Error("No notification channel accepted the message");
+            else throw new Error("No notification channel accepted the message");
             return generateId();
           };
         }
@@ -148,9 +136,7 @@ export const runTimedTool = tool({
         const result = await getRunTimedExecutor()(
           task,
           messageSender,
-          taskIdProvider,
-          executionContext,
-          traceCollector,
+          { dryRun: !input.sendToUser, traceCollector },
         );
 
         const traces = traceCollector.getTraces();
@@ -191,7 +177,7 @@ const MAX_REASONING_PREVIEW = 280;
 function truncateTraceInput(trace: IToolCallTrace): Record<string, unknown> {
   const input = trace.input as Record<string, unknown>;
 
-  if (trace.name === "send_message" && typeof input.message === "string") {
+  if (trace.name === "finish_task" && typeof input.message === "string") {
     const message = input.message;
     if (message.length > MAX_MESSAGE_PREVIEW) {
       return {

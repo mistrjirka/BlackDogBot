@@ -9,15 +9,14 @@ When the user asks to modify a timed/scheduled task, follow this workflow:
    - If the new instructions require different tools, include `tools` in the same `edit_instructions` call.
 4. Use `edit_once` for non-instruction changes to one-time tasks (name, description, tools, runAt, notifyUser, enabled, messageDedupEnabled).
    Use `edit_interval` for non-instruction changes to interval tasks (name, description, tools, every, offsetFromDayStart, timezone, notifyUser, enabled, messageDedupEnabled). When patching `every` or `offsetFromDayStart`, always provide both `hours` and `minutes`, including zero values (for example, use `{ hours: 2, minutes: 0 }`, not `{ hours: 2 }`).
-5. If the user reports missing periodic notifications (for example "the cron didn't send the morning summary"), check the notification mode and delivery channel.
-   - Inspect current config with `get_timed`.
-   - For periodic deliverables (daily summaries, weekly reports), set `messageDedupEnabled` to `false` so each run can send even when similar to previous runs.
-   - For event/incident alerts, keep dedup enabled unless the user explicitly asks for every notification regardless of similarity.
-   - `run_timed` uses current stored config and never auto-edits settings. If dedup needs changing, edit first, then run.
+5. For missing periodic notifications, inspect the task with `get_timed`. Check the delivery channel and notification criteria. A dry run previews the decision without updating history.
+   - For a requested report every run, set notifyUser=true. For conditional alerts set notifyUser=false and list finish_task. With neither permission, a job stays silent.
+   - messageDedupEnabled asks the scheduled agent to compare prior notifications. It does not invoke a separate model.
+
 6. Optionally call `get_timed` again to verify the update.
 
 **Why `edit_instructions` requires COMPLETE text:**
-The `instructions` field is self-contained. Scheduled agents cannot see the main chat. Recurring tasks retain their own prior results and cannot access workspace files unless explicitly configured with a `read_file` step. Using file/prompt tools to "help" a task will fail — the task only sees what is in `instructions`. When in doubt, over-include: paste the CREATE TABLE schema, list exact column names, and specify complete URLs.
+The `instructions` field is self-contained. Scheduled agents cannot see the main chat. Scheduled tasks retain their own prior results and cannot access workspace files unless explicitly configured with a `read_file` step. Using file/prompt tools to "help" a task will fail — the task only sees what is in `instructions`. When in doubt, over-include: paste the CREATE TABLE schema, list exact column names, and specify complete URLs.
 
 Use file/prompt tools only when the user explicitly asks to edit files or prompts.
 </timed_update_workflow>

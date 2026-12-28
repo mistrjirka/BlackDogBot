@@ -470,21 +470,15 @@ export class MainAgent extends BaseAgentBase {
       model,
       instructions,
       tools,
-      combinedOnStepAsync,
-      undefined,
-      undefined,
-      (): Promise<void> | null => {
-        if (session.paused) {
-          return new Promise<void>((resolve: () => void): void => {
-            session.resumeResolve = resolve;
-          });
-        }
-        return null;
+      {
+        onStepAsync: combinedOnStepAsync,
+        getPausePromise: () => session.paused
+          ? new Promise<void>(resolve => { session.resumeResolve = resolve; })
+          : null,
+        getAbortSignal: () => session.abortController?.signal ?? null,
+        shouldTerminateRun: () => session.terminateCurrentRun,
+        onDuplicateToolLoop: this._createDuplicateToolLoopCallback(chatId),
       },
-      (): string | null => null,
-      (): AbortSignal | null => session.abortController?.signal ?? null,
-      (): boolean => session.terminateCurrentRun,
-      this._createDuplicateToolLoopCallback(chatId),
     );
 
     if (this._agent) {

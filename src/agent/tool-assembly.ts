@@ -131,7 +131,7 @@ export async function assembleToolsForChat(
 /**
  * Base tool set shared by the chat agent (MainAgent) and the cron agent.
  * Chat-only tools (task management, plain send_message, prompt tools) and
- * cron-only tools (send_message with history, get_previous_message) are added
+ * cron-only tools (finish_task, get_run_history) are added
  * by the respective callers; create_table is added by both callers with a
  * post-create rebuild hook.
  */

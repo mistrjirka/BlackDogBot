@@ -6,7 +6,7 @@ import { normalizeTimeParts } from "../utils/cron-format.js";
 import { executeCronEditAsync, type ICronEditResult } from "./cron-edit-helper.js";
 import type { IScheduledTask } from "../shared/types/index.js";
 const TOOL_NAME: string = "edit_interval";
-const TOOL_DESCRIPTION: string = "Modify an existing interval-based scheduled task. " + "You can patch non-instruction fields (name, description, tools, every, offsetFromDayStart, timezone, notifyUser, enabled). " + "send_message performs internal deduplication against previous cron messages. " + "IMPORTANT: You MUST call 'get_timed' first to retrieve the current task configuration before using this tool.";
+const TOOL_DESCRIPTION: string = "Modify an existing interval-based scheduled task. " + "You can patch non-instruction fields (name, description, tools, every, offsetFromDayStart, timezone, notifyUser, enabled). " + "List finish_task for conditional alerts. Each job saves its own history. " + "IMPORTANT: You MUST call 'get_timed' first to retrieve the current task configuration before using this tool.";
 
 interface IEditIntervalInput { taskId: string; name?: string; description?: string; tools?: string[]; every?: { hours?: number; minutes?: number }; offsetFromDayStart?: { hours?: number; minutes?: number }; timezone?: string; notifyUser?: boolean; enabled?: boolean; messageDedupEnabled?: boolean }
 const executeEditInterval = async (input: IEditIntervalInput, _context: ToolExecuteContext): Promise<ICronEditResult> => {

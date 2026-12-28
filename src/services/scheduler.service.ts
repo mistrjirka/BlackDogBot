@@ -1,3 +1,4 @@
+import { migrateTaskHistory } from "../migrations/task-history.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -117,6 +118,8 @@ export class SchedulerService {
 
     // Read concurrency settings from config
     const config = ConfigService.getInstance().getConfig();
+    const imported = await migrateTaskHistory(this._tasks.values(), config.knowledge.lancedbPath);
+    if (imported) this._logger.info("Migrated scheduled task history", { imported });
     this._maxParallelCrons = config.scheduler.maxParallelCrons ?? DEFAULT_MAX_PARALLEL_CRONS;
     this._cronQueueSize = config.scheduler.cronQueueSize ?? DEFAULT_CRON_QUEUE_SIZE;
 
