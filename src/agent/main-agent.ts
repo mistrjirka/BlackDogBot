@@ -259,8 +259,6 @@ export class MainAgent extends BaseAgentBase {
     // everything is already connected.
     await McpService.getInstance().ensureConnectedAsync();
 
-    const instructions: string = await buildMainAgentPromptAsync();
-
     const readTracker: FileReadTracker = new FileReadTracker();
     const brainInterface: IBrainInterfaceEmitter = BrainInterfaceService.getInstance();
     ConfigService.getInstance();
@@ -398,6 +396,7 @@ export class MainAgent extends BaseAgentBase {
       }
     };
 
+    const instructions = await buildMainAgentPromptAsync(Object.keys(filteredTools));
     this._buildAgentForChat(chatId, model, instructions, filteredTools, combinedOnStepAsync);
 
     this._logger.debug("MainAgent _buildAgent completed", {
@@ -434,7 +433,8 @@ export class MainAgent extends BaseAgentBase {
         attachDelegateAgentTool(reFilteredTools, model, subSteps);
       }
 
-      this._buildAgentForChat(chatId, model, instructions, reFilteredTools, combinedOnStepAsync);
+      const refreshedInstructions = await buildMainAgentPromptAsync(Object.keys(reFilteredTools));
+      this._buildAgentForChat(chatId, model, refreshedInstructions, reFilteredTools, combinedOnStepAsync);
 
       this._logger.debug("MainAgent _buildAgent completed after hot-reload", {
         chatId,

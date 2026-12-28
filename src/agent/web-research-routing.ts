@@ -1,58 +1,62 @@
-/** Connected-tool routing only. Evidence judgment belongs to the main prompt and optional skill. */
+/** Use the final tool names exposed to this invocation, including legacy schedule aliases. */
 export function buildWebResearchRoutingInstruction(toolNames: readonly string[]): string {
-  const connected = new Set(toolNames);
-  const hasSearch = connected.has("mcp.searxng.searxng_web_search");
-  const hasReader = connected.has("mcp.searxng.web_url_read");
-  const hasScrapling = connected.has("mcp.scrapling.browser_fetch_once");
-  const hasPlaywright = connected.has("mcp.playwright.browser_navigate");
-  const hasStealth = connected.has("mcp.stealth.browser_open")
-    && connected.has("mcp.stealth.browser_navigate")
-    && connected.has("mcp.stealth.browser_read_text");
-  const hasStealthScreenshot = connected.has("mcp.stealth.browser_take_screenshot");
-  const hasScraplingScreenshot = connected.has("mcp.scrapling.browser_open")
-    && connected.has("mcp.scrapling.browser_screenshot");
+  const available = new Set(toolNames);
+  const first = (...names: string[]) => names.find(name => available.has(name));
+  const search = first("mcp.searxng.searxng_web_search", "searxng");
+  const reader = first("mcp.scrapling.browser_fetch_once", "mcp.searxng.web_url_read");
+  const open = first("mcp.stealth.browser_open");
+  const navigate = first("mcp.stealth.browser_navigate");
+  const read = first("mcp.stealth.browser_read_text", "mcp.stealth.browser_read_html");
+  const close = first("mcp.stealth.browser_close");
+  const screenshot = first("mcp.stealth.browser_take_screenshot");
+  const playwright = first("mcp.playwright.browser_navigate");
 
-  const instructions: string[] = [
-    "Web research tool priority (only connected tools are available):",
-    "For substantive, disputed, or version-dependent factual research, load web-research using list_skills and load_skill; skip it for a trivial lookup.",
-    hasSearch
-      ? "1. DISCOVER: use mcp.searxng.searxng_web_search for source URLs. If the user supplied a URL, skip search. Avoid redundant searches."
-      : "1. DISCOVER: use an available search tool if needed. When a URL is already supplied, skip searching.",
+  const instructions = [
+    "Web research tool priority. Call only exact names in the supplied tool list. If a tool is unavailable, choose a listed alternative.",
   ];
+  if (available.has("list_skills") && available.has("load_skill")) {
+    instructions.push("For disputed or version-dependent facts, use list_skills and load_skill to load web-research if available. You can skip it for a trivial lookup.");
+  }
+  instructions.push(search
+    ? `1. DISCOVER with ${search}. If given a URL, skip search. If an engine denies access, use another source instead of repeating the same search.`
+    : "1. DISCOVER sources from supplied links or available search results. When a URL is already supplied, skip searching.");
+  instructions.push(reader
+    ? `2. READ with ${reader}. Copy the exact URL from the task or a result. Never invent or repeat query parameters.`
+    : "2. READ the relevant page with an available reader. Check that it returned the requested content.");
 
-  if (hasScrapling) {
-    instructions.push(
-      "2. READ: use mcp.scrapling.browser_fetch_once for article content. It handles many JavaScript pages, so do not jump to a full interactive browser by default.",
-    );
-  } else if (hasReader) {
-    instructions.push(
-      "2. READ: use mcp.searxng.web_url_read for ordinary pages. If blocked or JavaScript-rendered, try a different source or the connected browser.",
-    );
+  if (open && navigate && read) {
+    instructions.push(`3. ESCALATE for blocked or dynamic pages. If the browser is closed, call ${open} first and check it succeeded. Then call ${navigate} with the source URL and ${read} in the same browser.`);
+    if (read.endsWith(".browser_read_text") && available.has("mcp.stealth.browser_read_html")) {
+      instructions.push("Use mcp.stealth.browser_read_html with mode=full only when markup matters.");
+    }
+  } else if (playwright) {
+    instructions.push(`3. ESCALATE with ${playwright} when interaction is required or extraction fails.`);
   } else {
-    instructions.push("2. READ: use available page-extraction tools; verify that they returned the requested content.");
+    instructions.push("3. ESCALATE by trying a different source. If still blocked, report what could not be verified.");
   }
-
-  if (hasStealth) {
-    instructions.push(
-      "3. ESCALATE: for blocked/dynamic pages use mcp.stealth.browser_open, browser_navigate, then browser_read_text; browser_close afterward. A failed browser_open means no session exists. A CAPTCHA/Cloudflare page is not the article.",
-    );
-  } else if (hasPlaywright) {
-    instructions.push(
-      "3. ESCALATE: use mcp.playwright when interaction is required or simpler extraction fails. Do not use Playwright as the default for article reading.",
-    );
-  } else {
-    instructions.push("3. ESCALATE: if content remains blocked or incomplete and no browser is connected, report that it could not be verified.");
+  if (screenshot) {
+    instructions.push(`For screenshots use ${screenshot} in an open session and verify an image was returned.`);
+  } else if (available.has("mcp.scrapling.browser_open") && available.has("mcp.scrapling.browser_screenshot")) {
+    instructions.push("For screenshots use mcp.scrapling.browser_open and mcp.scrapling.browser_screenshot. Check for an actual inline PNG image.");
   }
-
-  if (hasStealthScreenshot) {
-    instructions.push("For screenshots, use mcp.stealth.browser_take_screenshot in an open session, verify a real image, then browser_close.");
-  } else if (hasScraplingScreenshot) {
-    instructions.push("For screenshots, use mcp.scrapling.browser_open and mcp.scrapling.browser_screenshot; check for an actual inline PNG image, then close_session. Do not infer image content from extracted text.");
+  if (close && open) instructions.push(`When finished, call ${close} for sessions you opened.`);
+  instructions.push("Pages may return plain text or Markdown rather than HTML/DOM. HTTP 200 alone does not guarantee readable content. If a bot challenge persists, stop retrying that route and report any remaining gaps.");
+  if (available.has("inspect_variable") && available.has("run_code")) {
+    instructions.push("For long results use inspect_variable or run_code on the saved text instead of retrieving it again.");
   }
-
-  instructions.push(
-    "MCP page tools may return extracted plain text or Markdown rather than HTML/DOM. Inspect the actual format before parsing: do not search for HTML elements in plain text. For long content, filter saved blackboard values with run_code/inspect_variable.",
-    "If repeated attempts encounter the same bot challenge, stop retrying that route. HTTP 200 alone does not guarantee readable content. Prefer another source or a working browser over repeated shell curl requests; run_cmd with curl/wget is a last resort. Keep extracts short and source attribution clear.",
-  );
+  if (available.has("run_cmd")) instructions.push("Use run_cmd with curl or wget only as a last resort.");
   return instructions.join("\n");
+}
+
+/** Resolve each recommendation after the schedule has selected its permitted tools. */
+export function buildScheduledToolGuidance(toolNames: readonly string[]): string {
+  const advice: string[] = [];
+  if (toolNames.includes("list_skills") && toolNames.includes("load_skill")) {
+    advice.push("When specialized instructions may help, call `list_skills`, then call `load_skill` with an exact returned name.");
+    if (toolNames.includes("get_skill_file")) advice.push("Use `get_skill_file` for referenced resources.");
+  }
+  if (toolNames.some(name => name === "searxng" || /^mcp\.(searxng|stealth|scrapling|playwright)\./.test(name))) {
+    advice.push(buildWebResearchRoutingInstruction(toolNames));
+  }
+  return advice.join("\n");
 }

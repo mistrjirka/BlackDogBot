@@ -21,7 +21,7 @@ import {
 
 //#region Public functions
 
-export async function buildMainAgentPromptAsync(): Promise<string> {
+export async function buildMainAgentPromptAsync(allowedTools?: readonly string[]): Promise<string> {
   const promptService: PromptService = PromptService.getInstance();
 
   const basePrompt: string = await promptService.getPromptAsync(PROMPT_MAIN_AGENT);
@@ -36,7 +36,7 @@ export async function buildMainAgentPromptAsync(): Promise<string> {
     .getAllServers()
     .filter((entry: IMcpServerEntry): boolean => entry.enabled);
   const mcpServerResults = mcpService.getServerResults();
-  contextParts.push(buildWebResearchRoutingInstruction(mcpToolNames));
+  contextParts.push(buildWebResearchRoutingInstruction(allowedTools ?? mcpToolNames));
 
   if (configuredMcpServers.length === 0) {
     contextParts.push("MCP: no MCP servers are configured.");

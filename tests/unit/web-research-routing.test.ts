@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildWebResearchRoutingInstruction } from "../../src/agent/web-research-routing.js";
+import { conciseToolDescriptions } from "../../src/agent/tool-descriptions.js";
+import { buildWebResearchRoutingInstruction, buildScheduledToolGuidance } from "../../src/agent/web-research-routing.js";
 
 describe("web research tool routing", () => {
   const all = [
     "mcp.searxng.searxng_web_search", "mcp.searxng.web_url_read",
     "mcp.scrapling.browser_fetch_once", "mcp.scrapling.browser_open",
-    "mcp.scrapling.browser_screenshot", "mcp.playwright.browser_navigate",
+    "mcp.scrapling.browser_screenshot", "mcp.playwright.browser_navigate", "list_skills", "load_skill",
   ];
 
   it("routes search, extraction, browser escalation in that order", () => {
@@ -33,7 +34,7 @@ describe("web research tool routing", () => {
     const route = buildWebResearchRoutingInstruction(all);
     expect(route).toContain("mcp.scrapling.browser_screenshot");
     expect(route).toContain("actual inline PNG image");
-    expect(route).toContain("close_session");
+    expect(route).not.toContain("close_session");
   });
 
   it("does not advertise unavailable capabilities", () => {
@@ -59,16 +60,71 @@ describe("web research tool routing", () => {
     ]);
     expect(route).toContain("mcp.stealth.browser_open");
     expect(route).toContain("browser_read_text");
-    expect(route).toContain("browser_close");
+    expect(route).not.toContain("browser_close");
     expect(route).toContain("bot challenge");
     expect(route).not.toContain("mcp.scrapling");
   });
 
   it("works without connected web tools", () => {
     const route = buildWebResearchRoutingInstruction([]);
-    expect(route).toContain("last resort");
+    expect(route).not.toContain("run_cmd");
+    expect(buildWebResearchRoutingInstruction(["run_cmd"])).toContain("last resort");
     expect(route).not.toContain("mcp.searxng.");
     expect(route).not.toContain("mcp.scrapling.");
     expect(route).not.toContain("mcp.playwright.");
   });
+});
+
+describe("recommendations for the effective tool catalog", () => {
+  const scheduled = [
+    "mcp.searxng.searxng_web_search", "mcp.searxng.web_url_read",
+    "mcp.stealth.browser_open", "mcp.stealth.browser_navigate", "mcp.stealth.browser_read_text",
+    "send_message", "inspect_variable", "run_code", "verify_claim_evidence",
+  ];
+
+  it("uses only the scheduled names and keeps the original schema and executor", () => {
+    const execute = async () => ({ success: true });
+    const inputSchema = {} as never;
+    const raw = {
+      "mcp.stealth.browser_open": { description: "Use browser_close", inputSchema, execute },
+      "mcp.stealth.browser_read_text": { description: "Try browser_read_html or browser_snapshot", inputSchema, execute },
+    };
+    const catalog = conciseToolDescriptions(raw);
+    const route = buildScheduledToolGuidance(scheduled);
+    const text = route + JSON.stringify(catalog);
+    expect(text).not.toMatch(/browser_(close|read_html|snapshot)|list_skills|load_skill|run_cmd/);
+    const names = route.match(/mcp\.\w+\.\w+/g);
+    expect(names).toEqual(scheduled.slice(0, 5));
+    expect(route).toContain("exact URL");
+    expect(route).toContain("inspect_variable");
+    expect(buildScheduledToolGuidance([...scheduled].reverse())).toBe(route);
+    expect(Object.keys(catalog)).toEqual(Object.keys(raw));
+    expect(catalog["mcp.stealth.browser_open"].execute).toBe(execute);
+    expect(catalog["mcp.stealth.browser_open"].inputSchema).toBe(inputSchema);
+    expect(raw["mcp.stealth.browser_read_text"].description).toContain("browser_snapshot");
+  });
+
+  it("updates advice for narrower or wider catalogs without assuming a browser session", () => {
+    expect(buildScheduledToolGuidance(["run_code", "inspect_variable"])).toBe("");
+    expect(buildScheduledToolGuidance(["mcp.stealth.browser_read_text"])).not.toContain("browser_open");
+    const route = buildScheduledToolGuidance([...scheduled, "mcp.stealth.browser_close", "mcp.stealth.browser_read_html"]);
+    expect(route).toContain("mcp.stealth.browser_close");
+    expect(route).toContain("mcp.stealth.browser_read_html");
+    expect(route).not.toContain("browser_snapshot");
+  });
+
+  it("keeps the legacy schedule alias callable by its actual name", () => {
+    const route = buildScheduledToolGuidance(["searxng"]);
+    expect(route).toContain("with searxng");
+    expect(route).not.toMatch(/mcp\.|load_skill|run_cmd|browser_open/);
+  });
+});
+
+it("recommends scheduled skills only when the task can list and load them", () => {
+  expect(buildScheduledToolGuidance(["list_skills"])).toBe("");
+  const route = buildScheduledToolGuidance(["list_skills", "load_skill"]);
+  expect(route).toContain("call `list_skills`");
+  expect(route).toContain("call `load_skill` with an exact returned name");
+  expect(route).not.toContain("get_skill_file");
+  expect(buildScheduledToolGuidance(["list_skills", "load_skill", "get_skill_file"])).toContain("get_skill_file");
 });

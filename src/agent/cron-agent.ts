@@ -2,6 +2,8 @@ import { createRunCodeTool } from "../tools/run-code.tool.js";
 import type { ToolSet, LanguageModel } from "ai";
 import type { Tool } from "ai";
 
+import { canonicalToolCatalog, conciseToolDescriptions } from "./tool-descriptions.js";
+import { buildScheduledToolGuidance } from "./web-research-routing.js";
 import { BaseAgentBase } from "./base-agent.js";
 import type { IAgentResult, IToolCallSummary } from "./base-agent.js";
 import type { IScheduledTask, IExecutionContext, ITraceCollector } from "../shared/types/index.js";
@@ -107,8 +109,8 @@ export class CronAgent extends BaseAgentBase {
     );
 
     const config = ConfigService.getInstance().getConfig();
-    const instructions: string =
-      basePrompt +
+    const instructionsFor = (tools: ToolSet): string =>
+      [basePrompt, buildScheduledToolGuidance(Object.keys(tools))].filter(Boolean).join("\n\n") +
       `\n\n<task_context>\nTask: ${task.name}\nDescription: ${task.description}\nInstructions: ${task.instructions}\n</task_context>`;
     const appendCurrentTimeContext = (instruction: string): string =>
       `${instruction}\n\n${getCurrentTimeContext(config.scheduler?.timezone)}`;
@@ -206,7 +208,7 @@ export class CronAgent extends BaseAgentBase {
 
     this._buildAgent(
       model,
-      instructions,
+      instructionsFor(tools),
       tools,
       onStepAsync,
       undefined,
@@ -246,7 +248,7 @@ export class CronAgent extends BaseAgentBase {
 
         this._buildAgent(
           model,
-          instructions,
+          instructionsFor(tools),
           tools,
           onStepAsync,
           undefined,
@@ -378,7 +380,7 @@ export class CronAgent extends BaseAgentBase {
       attachDelegateAgentTool(resolvedTools, AiProviderService.getInstance().getModel());
     }
 
-    return resolvedTools;
+    return conciseToolDescriptions(canonicalToolCatalog(resolvedTools));
   }
 
   //#endregion Private methods
