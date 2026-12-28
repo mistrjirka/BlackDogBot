@@ -72,6 +72,11 @@ const RESULT_THRESHOLD = 3;
 interface RepeatedResult {
   toolName: "run_cmd" | "run_code";
   count: number;
+  advised?: boolean;
+}
+
+export function resultAdvicePrefix(name: string): string {
+  return DUPLICATE_ADVICE_PREFIX + name + " returned identical output ";
 }
 
 function resultKey(name: string, input: unknown, output: unknown): string | null {
@@ -99,6 +104,7 @@ export function repeatedResult(messages: ModelMessage[]): RepeatedResult | null 
   const outputs = new Map<string, { name: string; value: unknown }>();
   const counts = new Map<string, number>();
   const current = new Map<string, RepeatedResult["toolName"]>();
+  const advised = new Set<string>();
   let newest = true;
   let remaining = RESULT_WINDOW;
   for (let i = messages.length - 1; i >= 0 && remaining > 0; --i) {
@@ -124,7 +130,13 @@ export function repeatedResult(messages: ModelMessage[]): RepeatedResult | null 
       const key = resultKey(name, call.input, output.value);
       if (!key) continue;
       if (newest) current.set(key, name);
-      if (current.has(key)) counts.set(key, (counts.get(key) ?? 0) + 1);
+      if (!current.has(key)) continue;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      // The marker precedes the call that triggered the intervention. A
+      // three-step cycle never fits four full occurrences into eight calls.
+      const prior = messages[i - 1];
+      if (!newest && prior?.role === "assistant" && typeof prior.content === "string" &&
+          prior.content.startsWith(resultAdvicePrefix(name))) advised.add(key);
     }
     if (!current.size) return null;
     newest = false;
@@ -132,7 +144,9 @@ export function repeatedResult(messages: ModelMessage[]): RepeatedResult | null 
   let match: RepeatedResult | null = null;
   for (const [key, toolName] of current) {
     const count = counts.get(key) ?? 0;
-    if (count >= RESULT_THRESHOLD && count > (match?.count ?? 0)) match = { toolName, count };
+    if (count < RESULT_THRESHOLD && !advised.has(key)) continue;
+    if (advised.has(key)) return { toolName, count, advised: true };
+    if (count > (match?.count ?? 0)) match = { toolName, count };
   }
   return match;
 }

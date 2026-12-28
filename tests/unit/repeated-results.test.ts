@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generateText, Output, tool, type ModelMessage } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { z } from "zod";
-import { repeatedResult } from "../../src/utils/prepare-step.js";
+import { repeatedResult, resultAdvicePrefix, withLoopAdvice } from "../../src/utils/prepare-step.js";
 import { CHECKPOINT_SCHEMA } from "../../src/utils/checkpoint-compaction.js";
 import { BaseAgentBase } from "../../src/agent/base-agent.js";
 
@@ -30,6 +30,16 @@ describe("recent successful results", () => {
     for (const change of [{ ok: false }, { truncated: true }, { display: "" }]) {
       expect(repeatedResult([...twice, ...pair("f", "run_code", input, { ...output, ...change })])).toBeNull();
     }
+  });
+
+  it("recognizes the previous intervention after the oldest match leaves the window", () => {
+    const history = [user, ...pair("a"), ...other("b"), ...other("c"), ...pair("d"),
+      ...other("e"), ...other("f"), ...pair("g")];
+    const advised = withLoopAdvice(history, resultAdvicePrefix("run_code") + "3 times");
+    const next = [...advised, ...other("h"), ...other("i")];
+    expect(repeatedResult([...next, ...pair("j")])).toMatchObject({ count: 3, advised: true });
+    expect(repeatedResult([...next, ...pair("j", "run_code", input, { ...output, display: "new" })])).toBeNull();
+    expect(repeatedResult([...next, user, ...pair("j")])).toBeNull();
   });
 
   it("includes the eighth call but excludes the ninth", () => {
