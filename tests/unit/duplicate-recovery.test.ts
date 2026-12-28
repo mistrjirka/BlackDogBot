@@ -23,8 +23,8 @@ const loop = getDuplicateToolCallLoopInfo(3, history);
 
 class Agent extends BaseAgentBase {
   constructor(model: LanguageModel, callback: OnDuplicateToolLoopCallback) {
-    super({ maxSteps: 5, contextWindow: 32000 });
-    this._buildAgent(model, "Check readings", { run_cmd: runCmdTool }, { onDuplicateToolLoop: callback });
+    super({ maxSteps: 5, contextWindow: 32000, onDuplicateToolLoop: callback });
+    this._buildAgent(model, "Check readings", { run_cmd: runCmdTool });
   }
   run() { return this._agent!.generate({ messages: [turn, call("a"), result("a", 0)] }); }
 }

@@ -1,12 +1,13 @@
 /**
  * Regression checks for six behavioral issues from the implementation review.
  *
- * Tests 1 & 5 exercise real code (schemas). Tests 2–4 & 6 verify source code
+ * Tests 1, 3 and 5 exercise real code. Tests 2, 4 and 6 verify source code
  * contains the correct pattern (the functions are private / deeply nested and
  * cannot be unit-tested without complex mocking).
  *
  */
 import { describe, it, expect } from "vitest";
+import { latestUserTask } from "../../src/utils/prepare-step.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { scheduleOnceSchema } from "../../src/shared/schemas/cron.schemas.js";
@@ -54,18 +55,15 @@ describe("Issue 2: stepsCount fallback uses maxSteps instead of 1", () => {
 });
 
 // ============================================================================
-// Issue 3: `_findFirstUserTask` broken type assertion
-// Source: src/agent/duplicate-loop-handler.ts:254
-//
-// `typeof (part as { text: unknown }) === "string"` checks typeof on the
-// part OBJECT (always "object"), not on part.text. The condition is never
-// true for array-content user messages, so the adviser always gets "".
-// ============================================================================
-describe("Issue 3: _findFirstUserTask typeof check tests object, not .text", () => {
-  it("duplicate-loop-handler typeof must check .text property, not the object", () => {
-    const source = readSrc("agent/duplicate-loop-handler.ts");
-    // After fix: typeof must access .text on the cast object
-    expect(source).toMatch(/typeof\s+\(part\s+as\s+\{\s*text:\s*unknown\s*\}\)\.text\s*===\s*"string"/);
+// Issue 3: Extract the text of the latest user request from structured messages.
+describe("Duplicate-loop adviser task selection", () => {
+  it("uses the current text part even when the first part is an attachment", () => {
+    expect(latestUserTask([
+      { role: "user", content: "old request" },
+      { role: "user", content: [{ type: "image", image: "image" }, { type: "text", text: "current request" }] },
+      { role: "assistant", content: "working" },
+    ])).toBe("current request");
+    expect(latestUserTask([{ role: "user", content: [{ type: "image", image: "image" }] }])).toBe("");
   });
 });
 
