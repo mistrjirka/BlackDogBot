@@ -46,7 +46,7 @@ export interface ICheckpointCompactionOptions {
   archiveDir?: string | null;
 }
 
-const CHECKPOINT_SCHEMA = z.object({
+const checkpointFields = z.object({
   goal: z.string(),
   currentState: z.string(),
   completed: z.array(z.string()),
@@ -57,6 +57,16 @@ const CHECKPOINT_SCHEMA = z.object({
   visualContext: z.string(),
   nextStep: z.string(),
 });
+
+// Some local providers return the values inside a JSON Schema envelope.
+// Keep the provider's requested schema flat and validate every field as usual.
+export const CHECKPOINT_SCHEMA = z.preprocess(value => {
+  if (value && typeof value === "object" && "type" in value && value.type === "object" &&
+      "properties" in value && Object.keys(value).length === 2) {
+    return value.properties;
+  }
+  return value;
+}, checkpointFields);
 
 type TCheckpoint = z.infer<typeof CHECKPOINT_SCHEMA>;
 

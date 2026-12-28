@@ -17,6 +17,7 @@ import { DEFAULT_AGENT_MAX_STEPS, HARD_GATE_THRESHOLD_PERCENTAGE } from "../shar
 import {
   DUPLICATE_ADVICE_PREFIX,
   returnedToBlockedCommand,
+  repeatedResult,
   withLoopAdvice,
   getDuplicateToolCallLoopInfo,
   type IDuplicateToolCallLoopInfo,
@@ -664,7 +665,7 @@ export abstract class BaseAgentBase {
         const useExtraTools: boolean = activeExtraTools !== null && extraToolNames.length > 0;
 
         // Compute the active tool name list for this step
-        const activeToolNames: (keyof typeof allTools)[] = useExtraTools
+        let activeToolNames: (keyof typeof allTools)[] = useExtraTools
           ? (Object.keys(allTools) as (keyof typeof allTools)[])
           : (baseToolNames as (keyof typeof allTools)[]);
 
@@ -701,7 +702,20 @@ export abstract class BaseAgentBase {
           };
         }
         const loopInfo = getDuplicateToolCallLoopInfo(stepNumber, messages);
-        if (loopInfo.isLoopDetected) {
+        const repeated = repeatedResult(messages);
+        if (repeated) {
+          logger.warn("Repeated successful tool result", { stepNumber, ...repeated });
+          // One step away from the offending tool. A fourth identical result
+          // closes the turn, even if the agent alternates between two tools.
+          activeToolNames = activeToolNames.filter(name => name !== repeated.toolName);
+          const finish = repeated.count >= 4 || activeToolNames.length === 0;
+          const instruction = finish
+            ? "Answer using verified results. State what remains unknown."
+            : "Use the existing result. Choose a different source or answer with what is known.";
+          messages = withLoopAdvice(messages, DUPLICATE_ADVICE_PREFIX +
+            `${repeated.toolName} returned identical output ${repeated.count} times in the last eight calls. ${instruction}`);
+          if (finish) return { messages, activeTools: [], toolChoice: "none" as const };
+        } else if (loopInfo.isLoopDetected) {
           const action = effectiveDuplicateCallback
             ? await effectiveDuplicateCallback(loopInfo, stepNumber, messages)
             : EDuplicateLoopAction.ForceThink;
@@ -936,7 +950,7 @@ export abstract class BaseAgentBase {
           };
         }
 
-        const recovery = loopInfo.isLoopDetected ? { messages } : {};
+        const recovery = repeated || loopInfo.isLoopDetected ? { messages } : {};
         const effectiveInstructions = instructions;
 
         // When extra tools are active, inject the creation mode guide into the instructions
@@ -951,7 +965,7 @@ export abstract class BaseAgentBase {
           return { ...recovery, instructions: effectiveInstructions, activeTools: activeToolNames };
         }
 
-        return { ...recovery, instructions: effectiveInstructions };
+        return { ...recovery, instructions: effectiveInstructions, activeTools: activeToolNames };
       },
     });
 
