@@ -4,7 +4,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { BaseAgentBase, EDuplicateLoopAction, type OnDuplicateToolLoopCallback } from "../../src/agent/base-agent.js";
 import { DuplicateLoopHandler } from "../../src/agent/duplicate-loop-handler.js";
 import { runCmdTool } from "../../src/tools/run-cmd.tool.js";
-import { beforeBlockedCommands, BLOCKED_COMMAND_ERROR, DUPLICATE_ADVICE_PREFIX, isRepeatedCommand, getDuplicateToolCallLoopInfo } from "../../src/utils/prepare-step.js";
+import { returnedToBlockedCommand, withLoopAdvice, beforeBlockedCommands, BLOCKED_COMMAND_ERROR, DUPLICATE_ADVICE_PREFIX, isRepeatedCommand, getDuplicateToolCallLoopInfo } from "../../src/utils/prepare-step.js";
 import { AiProviderService } from "../../src/services/ai-provider.service.js";
 import { CommandProcessService } from "../../src/services/command-process.service.js";
 import * as retry from "../../src/utils/llm-retry.js";
@@ -55,6 +55,15 @@ describe("duplicate command recovery", () => {
     expect(getDuplicateToolCallLoopInfo(3, attempts).duplicateCount).toBe(3);
     expect(beforeBlockedCommands(attempts)).toEqual(ok);
     expect(beforeBlockedCommands(history)).toEqual(history);
+    const advised = withLoopAdvice(attempts, DUPLICATE_ADVICE_PREFIX + "Use a different approach.");
+    const other: ModelMessage = { role: "assistant", content: [
+      { type: "tool-call", toolName: "run_cmd", toolCallId: "other", input: { ...input, command: "another" } },
+    ] };
+    const detour = [...advised, other, result("other", 0)];
+    expect(isRepeatedCommand(input, detour)).toBe(true);
+    expect(isRepeatedCommand(input, [...detour, turn])).toBe(false);
+    expect(returnedToBlockedCommand([...detour, call("b"), blocked])).toBe(true);
+    expect(returnedToBlockedCommand(attempts)).toBe(false);
   });
 
   it("blocks before spawn and delivers the suggestion to the next model step with the same tools", async () => {
@@ -65,7 +74,8 @@ describe("duplicate command recovery", () => {
       doGenerate: async options => {
         prompts.push(JSON.stringify(options.prompt));
         const count = prompts.length;
-        expect(options.tools?.some(t => t.name === "run_cmd")).toBe(true);
+        if (count < 4) expect(options.tools?.some(t => t.name === "run_cmd")).toBe(true);
+        else expect(options.tools ?? []).toHaveLength(0);
         const usage = { inputTokens: { total: 200 }, outputTokens: { total: 10 } };
         if (count === 4) return {
           content: [{ type: "text", text: "done" }], finishReason: { unified: "stop", raw: "stop" }, usage, warnings: [],
@@ -80,7 +90,8 @@ describe("duplicate command recovery", () => {
     expect(spawn).not.toHaveBeenCalled();
     expect(prompts[1]).toContain("Duplicate command blocked");
     expect(prompts[2]).toContain("inspect a different source");
-    expect(advise).toHaveBeenCalled();
+    expect(prompts[3]).toContain("Tools are now disabled");
+    expect(advise).toHaveBeenCalledTimes(1);
   });
 
   it("uses the current task, real repeat count and bounded recent context, then stops the same loop", async () => {

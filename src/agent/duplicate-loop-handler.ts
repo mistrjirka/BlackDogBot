@@ -1,3 +1,4 @@
+import { latestUserTask } from "../utils/prepare-step.js";
 import { z } from "zod";
 import type { ModelMessage } from "ai";
 import { LoggerService } from "../services/logger.service.js";
@@ -86,30 +87,4 @@ export function createDuplicateLoopAdviserPrompt(
     repeatedCalls: loopSignature.slice(0, 1200),
     recent,
   });
-}
-
-function latestUserTask(messages: ModelMessage[]): string {
-  for (let i = messages.length - 1; i >= 0; --i) {
-    if (messages[i].role === "user") {
-      const content = messages[i].content;
-      if (typeof content === "string") {
-        return content.slice(-2048);
-      }
-      if (Array.isArray(content)) {
-        for (const part of content) {
-          if (
-            typeof part === "object" &&
-            part !== null &&
-            "type" in part &&
-            (part as { type: string }).type === "text" &&
-            "text" in part &&
-            typeof (part as { text: unknown }).text === "string"
-          ) {
-            return (part as { text: string }).text.slice(-2048);
-          }
-        }
-      }
-    }
-  }
-  return "";
 }
