@@ -319,7 +319,7 @@ describe("MainAgent unit", () => {
     expect(slice[slice.length - 1]).toMatchObject({ role: "tool" });
   });
 
-  it("should force think on first duplicate detection", async () => {
+  it("should give in-step guidance on first duplicate detection", async () => {
     await initializeServicesAsync();
 
     const mainAgent: MainAgent = MainAgent.getInstance();
@@ -340,7 +340,7 @@ describe("MainAgent unit", () => {
 
     const action = await callback(loopInfo, 2, []);
 
-    expect(action).toBe(EDuplicateLoopAction.ForceThink);
+    expect(action).toMatchObject({ recommendation: expect.stringContaining("Do not repeat") });
   });
 
   it("should hard stop when adviser attempts are exhausted", async () => {
@@ -398,8 +398,10 @@ describe("MainAgent unit", () => {
 
     const result = await mainAgent.processMessageForChatAsync("chat-hard-stop", "do the task");
 
-    expect(result.text).toContain("model wasnt able to complete request reason: duplicate tool calls");
-    expect(result.text).toContain("/clear");
+    expect(result.text).toContain("same tool call kept repeating");
+    const saved = (mainAgent as unknown as { _sessions: Map<string, { messages: unknown[] }> })._sessions.get("chat-hard-stop");
+    expect(JSON.stringify(saved?.messages)).toContain("do the task");
+    expect(saved?.messages.at(-1)).toEqual({ role: "assistant", content: result.text });
   });
 
   it("should reset duplicate escalation state after final user answer", async () => {
@@ -433,7 +435,7 @@ describe("MainAgent unit", () => {
 
     expect(result.text).toBe("Done, updated schedule.");
     expect(session!.duplicateLoopEscalation.activeSignature).toBeNull();
-    expect(session!.duplicateLoopEscalation.adviserAttemptsRemaining).toBe(3);
+    expect(session!.duplicateLoopEscalation.adviserAttemptsRemaining).toBe(DuplicateLoopHandler.MAX_ATTEMPTS);
   });
 });
 
