@@ -16,7 +16,7 @@ import {
   type OnStepCallback,
   DuplicateToolLoopHardStopError,
   EDuplicateLoopAction,
-  type IDuplicateToolCallLoopInfo,
+  type OnDuplicateToolLoopCallback,
 } from "./base-agent.js";
 import { McpService } from "../services/mcp.service.js";
 import { MAIN_AGENT_MAX_STEPS } from "../shared/limits.js";
@@ -43,6 +43,7 @@ import type { IToolCallSummary } from "./base-agent.js";
 import type { FileSender, MessagePlatform } from "../shared/types/messaging.types.js";
 import { getCurrentTimeContext } from "../utils/time.js";
 
+import { beforeBlockedCommands } from "../utils/prepare-step.js";
 import { DuplicateLoopHandler } from "./duplicate-loop-handler.js";
 import {
   RetryOrchestrator,
@@ -615,6 +616,7 @@ export class MainAgent extends BaseAgentBase {
     session.pendingContextRecoveryUserText = null;
     session.skipNextUserAppend = isContextRecoveryRetry;
     if (!isContextRecoveryRetry) {
+      this._resetDuplicateLoopEscalation(chatId);
       session.inFlightMessages = null;
     }
     session.steeringQueue = [];
@@ -860,6 +862,7 @@ export class MainAgent extends BaseAgentBase {
           session.abortController = null;
           if (session.isSteeringAbort) {
             session.isSteeringAbort = false;
+            this._resetDuplicateLoopEscalation(chatId);
             continueAfterSteeringAbort = true;
           } else {
             // Drop the store on the clean stop path (see throw-path note below).
@@ -870,16 +873,17 @@ export class MainAgent extends BaseAgentBase {
         } else if (error instanceof DuplicateToolLoopHardStopError) {
           this._logger.warn("Duplicate tool loop hard stop triggered", {
             chatId,
-            loopInfo: error.loopInfo.summaryString,
+            duplicateCount: error.loopInfo.duplicateCount,
           });
           this._resetDuplicateLoopEscalation(chatId);
+          const text = "I stopped because the same tool call kept repeating. You can continue from the last result.";
+          if (session.inFlightMessages) {
+            session.messages = [...beforeBlockedCommands(session.inFlightMessages), { role: "assistant", content: text }];
+            await this._saveSessionAsync(chatId);
+          }
           session.inFlightMessages = null;
-          // Drop the store on the hard-stop path.
           this._currentVariableStore = null;
-          return {
-            text: "model wasnt able to complete request reason: duplicate tool calls\n\nrecommendation: run /clear",
-            stepsCount: 0,
-          };
+          return { text, stepsCount: session.totalSteps };
         } else if (error instanceof CheckpointCompactionError) {
           this._logger.error("Checkpoint compaction failed; refusing deterministic truncation", {
             chatId,
@@ -1253,38 +1257,13 @@ private async _activateFallbackAndReinitializeAsync(
     return _loadSessionAsync(chatId);
   }
 
-  private _createDuplicateToolLoopCallback(
-    chatId: string,
-  ): (loopInfo: IDuplicateToolCallLoopInfo, stepNumber: number, messages: ModelMessage[]) => Promise<EDuplicateLoopAction> {
+  private _createDuplicateToolLoopCallback(chatId: string): OnDuplicateToolLoopCallback {
     const handler = new DuplicateLoopHandler();
-
-    return async (
-      loopInfo: IDuplicateToolCallLoopInfo,
-      stepNumber: number,
-      messages: ModelMessage[],
-    ): Promise<EDuplicateLoopAction> => {
-      const session: IChatSession | undefined = this._sessions.get(chatId);
-
-      if (!session) {
-        return EDuplicateLoopAction.ForceThink;
-      }
-
-      const escalation: IDuplicateLoopEscalationState = session.duplicateLoopEscalation;
-
-      const result = handler.handle(
-        chatId,
-        loopInfo,
-        stepNumber,
-        messages,
-        escalation,
-        session.steeringQueue,
-        {
-          info: (msg: string): void => this._logger.info(msg),
-          warn: (msg: string): void => this._logger.warn(msg),
-        },
-      );
-
-      return result.action;
+    return async (loopInfo, stepNumber, messages) => {
+      const session = this._sessions.get(chatId);
+      if (!session) return EDuplicateLoopAction.HardStop;
+      return handler.handleAsync(loopInfo, stepNumber, messages, session.duplicateLoopEscalation,
+        session.abortController?.signal);
     };
   }
 

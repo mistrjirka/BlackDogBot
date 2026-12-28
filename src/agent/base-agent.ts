@@ -15,6 +15,7 @@ import { ConfigService } from "../services/config.service.js";
 import { AiProviderService } from "../services/ai-provider.service.js";
 import { DEFAULT_AGENT_MAX_STEPS, HARD_GATE_THRESHOLD_PERCENTAGE } from "../shared/constants.js";
 import {
+  DUPLICATE_ADVICE_PREFIX,
   getDuplicateToolCallLoopInfo,
   type IDuplicateToolCallLoopInfo,
 } from "../utils/prepare-step.js";
@@ -171,7 +172,7 @@ export type OnDuplicateToolLoopCallback = (
   loopInfo: IDuplicateToolCallLoopInfo,
   stepNumber: number,
   messages: ModelMessage[],
-) => Promise<EDuplicateLoopAction>;
+) => Promise<EDuplicateLoopAction | { recommendation: string }>;
 
 /**
  * Callback invoked when prepareStep compacts the message history.
@@ -699,47 +700,26 @@ export abstract class BaseAgentBase {
           }
         }
 
-        // Detect duplicate tool calls (loop prevention) early to break
-        // repeated non-productive tool loops with a forced think step.
-        const loopInfo: IDuplicateToolCallLoopInfo = getDuplicateToolCallLoopInfo(stepNumber, messages);
-
+        // A prepareStep override reaches the next inference in this same SDK
+        // run. Await the adviser here instead of waiting for a future retry.
+        const loopInfo = getDuplicateToolCallLoopInfo(stepNumber, messages);
         if (loopInfo.isLoopDetected) {
-          if (effectiveDuplicateCallback) {
-            const action: EDuplicateLoopAction = await effectiveDuplicateCallback(loopInfo, stepNumber, messages);
-
-            if (action === EDuplicateLoopAction.HardStop) {
-              throw new DuplicateToolLoopHardStopError(loopInfo);
-            }
-
-            if (action === EDuplicateLoopAction.ForceThink) {
-              logger.warn("Duplicate tool call pattern detected, restricting to think", {
-                stepNumber,
-                action: "restrict_tools",
-                loopInfo: loopInfo.summaryString,
-              });
-
-              return {
-                activeTools: ["think"] as (keyof typeof allTools)[],
-              };
-            }
-
-            // EDuplicateLoopAction.Continue — fall through to allow normal tools
-            logger.info("Duplicate tool call pattern detected, continuing with normal tools via callback", {
-              stepNumber,
-              action: "continue",
-              loopInfo: loopInfo.summaryString,
-            });
-          } else {
-            // Fallback to legacy behavior when no callback is provided
-            logger.warn("Duplicate tool call pattern detected, restricting to think", {
-              stepNumber,
-              action: "restrict_tools",
-              loopInfo: loopInfo.summaryString,
-            });
-
-            return {
-              activeTools: ["think"] as (keyof typeof allTools)[],
-            };
+          const action = effectiveDuplicateCallback
+            ? await effectiveDuplicateCallback(loopInfo, stepNumber, messages)
+            : EDuplicateLoopAction.ForceThink;
+          abortSignal?.throwIfAborted();
+          if (action === EDuplicateLoopAction.HardStop) {
+            throw new DuplicateToolLoopHardStopError(loopInfo);
+          }
+          if (action === EDuplicateLoopAction.ForceThink) {
+            return { activeTools: ["think"] };
+          }
+          if (typeof action === "object") {
+            logger.info("Applying duplicate-loop advice to current step", { stepNumber, duplicateCount: loopInfo.duplicateCount });
+            messages = [...messages, {
+              role: "assistant",
+              content: DUPLICATE_ADVICE_PREFIX + action.recommendation,
+            }];
           }
         }
 
@@ -961,6 +941,7 @@ export abstract class BaseAgentBase {
           };
         }
 
+        const recovery = loopInfo.isLoopDetected ? { messages } : {};
         const effectiveInstructions = instructions;
 
         // When extra tools are active, inject the creation mode guide into the instructions
@@ -969,13 +950,13 @@ export abstract class BaseAgentBase {
         // instructions to reset the carried state.
         if (extraToolNames.length > 0) {
           if (creationPrompt) {
-            return { instructions: `${effectiveInstructions}\n\n${creationPrompt}`, activeTools: activeToolNames };
+            return { ...recovery, instructions: `${effectiveInstructions}\n\n${creationPrompt}`, activeTools: activeToolNames };
           }
 
-          return { instructions: effectiveInstructions, activeTools: activeToolNames };
+          return { ...recovery, instructions: effectiveInstructions, activeTools: activeToolNames };
         }
 
-        return { instructions: effectiveInstructions };
+        return { ...recovery, instructions: effectiveInstructions };
       },
     });
 

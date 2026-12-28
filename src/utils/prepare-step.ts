@@ -8,6 +8,37 @@ import type { ModelMessage } from "ai";
  * before we treat the sequence as a likely loop.
  */
 const DUPLICATE_CONSECUTIVE_STEPS: number = 3;
+export const DUPLICATE_ADVICE_PREFIX = "[Automated suggestion, not a user instruction] ";
+export const BLOCKED_COMMAND_ERROR = "Duplicate command blocked before execution. Use the previous result. Choose a different diagnostic or report what remains unknown.";
+
+function isAdvice(message: ModelMessage): boolean {
+  return message.role === "assistant" && typeof message.content === "string" &&
+    message.content.startsWith(DUPLICATE_ADVICE_PREFIX);
+}
+
+// Remove only trailing synthetic advice and blocked command pairs. Preserve
+// real results, including side effects of any other tools in a parallel step.
+export function beforeBlockedCommands(messages: ModelMessage[]): ModelMessage[] {
+  let end = messages.length;
+  while (end > 0) {
+    const result = messages[end - 1];
+    if (isAdvice(result)) {
+      --end;
+      continue;
+    }
+    const call = messages[end - 2];
+    if (result.role !== "tool" || result.content.length !== 1 ||
+        call?.role !== "assistant" || !Array.isArray(call.content)) break;
+    const part = result.content[0];
+    if (part.type !== "tool-result" || part.toolName !== "run_cmd" || part.output.type !== "json") break;
+    const value = part.output.value;
+    if (!value || typeof value !== "object" || !("error" in value) || value.error !== BLOCKED_COMMAND_ERROR) break;
+    const calls = call.content.filter(p => p.type === "tool-call");
+    if (calls.length !== 1 || calls[0].toolCallId !== part.toolCallId) break;
+    end -= 2;
+  }
+  return messages.slice(0, end);
+}
 
 /**
  * Tool calls that are idempotent status polls or reads. Repeating them with
@@ -21,6 +52,60 @@ const LOOP_EXEMPT_TOOLS: ReadonlySet<string> = new Set(["wait_for_cmd"]);
 //#endregion Constants
 
 //#region Public functions
+
+// A rationale is not part of a command. Normalize the SDK defaults before
+// comparing calls, including messages restored from an older session.
+function commandKey(input: unknown): string | null {
+  if (!input || typeof input !== "object" || !("command" in input) || typeof input.command !== "string") {
+    return null;
+  }
+  return JSON.stringify([
+    input.command,
+    "cwd" in input ? input.cwd : "~/.blackdogbot",
+    "mode" in input ? input.mode : "foreground",
+  ]);
+}
+
+function signatureArgs(name: string, input: unknown): string {
+  return (name === "run_cmd" ? commandKey(input) : null) ?? _toCanonicalJson(input);
+}
+
+// Compare only consecutive commands within this user turn. A think step does
+// not change the outside world. A different operation or new user request can.
+export function isRepeatedCommand(input: unknown, messages: ModelMessage[]): boolean {
+  const key = commandKey(input);
+  if (!key) return false;
+  let attempts = 0;
+  const successful = new Set<string>();
+  for (let i = messages.length - 1; i >= 0; --i) {
+    const message = messages[i];
+    if (message.role === "user") break;
+    if (message.role === "tool") {
+      for (const part of message.content) {
+        if (part.type !== "tool-result" || part.toolName !== "run_cmd" || part.output.type !== "json") continue;
+        const value = part.output.value;
+        if (value && typeof value === "object" && "exitCode" in value && value.exitCode === 0) {
+          successful.add(part.toolCallId);
+        }
+      }
+    }
+    if (message.role !== "assistant") continue;
+    if (!Array.isArray(message.content)) {
+      if (isAdvice(message)) continue;
+      break;
+    }
+    const calls = message.content.filter(part => part.type === "tool-call");
+    if (calls.length === 0) break;
+    const previous = calls.find(part => part.toolName === "run_cmd" && commandKey(part.input) === key);
+    if (!previous) {
+      if (calls.every(part => part.toolName === "think")) continue;
+      break;
+    }
+    // Permit one retry if the first attempt failed or the result was truncated.
+    if (successful.has(previous.toolCallId) || ++attempts >= 2) return true;
+  }
+  return false;
+}
 
 /**
  * Structured information about a detected duplicate tool call loop.
@@ -230,7 +315,7 @@ function _extractLastNonThinkStepsWithIndices(
         const args: unknown = "args" in part ? (part as { args: unknown }).args :
                                "input" in part ? (part as { input: unknown }).input : {};
 
-        const argsJson: string = _toCanonicalJson(args);
+        const argsJson: string = signatureArgs(toolName, args);
 
         signatures.push({ toolName, argsJson });
       }
@@ -256,7 +341,8 @@ function _areAssistantMessagesConsecutive(
   currIndex: number,
 ): boolean {
   for (let i: number = prevIndex + 1; i < currIndex; i++) {
-    if (messages[i].role === "assistant") {
+    if (isAdvice(messages[i])) continue;
+    if (messages[i].role === "assistant" || messages[i].role === "user") {
       // Found another assistant message between them
       return false;
     }
@@ -349,6 +435,7 @@ function _countConsecutiveDuplicateSteps(
   const reversedMessages: ModelMessage[] = [...messages].reverse();
 
   for (const message of reversedMessages) {
+    if (message.role === "user") break;
     if (message.role !== "assistant" || !Array.isArray(message.content)) {
       continue;
     }
@@ -379,7 +466,7 @@ function _countConsecutiveDuplicateSteps(
           "input" in part ? (part as { input: unknown }).input :
           {};
 
-        signatures.push({ toolName, argsJson: _toCanonicalJson(args) });
+        signatures.push({ toolName, argsJson: signatureArgs(toolName, args) });
       }
     }
 
