@@ -66,6 +66,77 @@ function commandKey(input: unknown): string | null {
   ]);
 }
 
+const RESULT_WINDOW = 8;
+const RESULT_THRESHOLD = 3;
+
+interface RepeatedResult {
+  toolName: "run_cmd" | "run_code";
+  count: number;
+}
+
+function resultKey(name: string, input: unknown, output: unknown): string | null {
+  if (!input || typeof input !== "object" || !output || typeof output !== "object") return null;
+  if (name === "run_code" && "code" in input && typeof input.code === "string" &&
+      "ok" in output && output.ok === true && "display" in output &&
+      typeof output.display === "string" && output.display.trim() &&
+      !("truncated" in output && output.truncated)) {
+    return JSON.stringify([name, input.code, "maxOutputChars" in input ? input.maxOutputChars : null, output.display]);
+  }
+  if (name === "run_cmd" && "command" in input && typeof input.command === "string" &&
+      "exitCode" in output && output.exitCode === 0 && "stdout" in output &&
+      typeof output.stdout === "string" && output.stdout.trim() &&
+      !("timedOut" in output && output.timedOut) && !("truncated" in output && output.truncated)) {
+    // Exclude common status checks. Native get/list/wait tools never enter this path.
+    if (/\b(?:status|is-active|pgrep|poll|watch|wait|sleep|tail|ps)\b/i.test(input.command)) return null;
+    return JSON.stringify([name, commandKey(input), output.stdout, "stderr" in output ? output.stderr : ""]);
+  }
+  return null;
+}
+
+// Count actual calls, including other tools between matches. Only a new
+// result can trigger intervention. A previous loop must not block new work.
+export function repeatedResult(messages: ModelMessage[]): RepeatedResult | null {
+  const outputs = new Map<string, { name: string; value: unknown }>();
+  const counts = new Map<string, number>();
+  const current = new Map<string, RepeatedResult["toolName"]>();
+  let newest = true;
+  let remaining = RESULT_WINDOW;
+  for (let i = messages.length - 1; i >= 0 && remaining > 0; --i) {
+    const m = messages[i];
+    if (m.role === "user") break;
+    if (m.role === "tool") {
+      for (const part of m.content) {
+        if (part.type === "tool-result" && part.output.type === "json") {
+          outputs.set(part.toolCallId, { name: part.toolName, value: part.output.value });
+        }
+      }
+    }
+    if (m.role !== "assistant" || isAdvice(m)) continue;
+    if (!Array.isArray(m.content)) break;
+    const calls = m.content.filter(part => part.type === "tool-call");
+    if (!calls.length) break;
+    for (const call of calls.reverse()) {
+      if (remaining-- <= 0) break;
+      const output = outputs.get(call.toolCallId);
+      outputs.delete(call.toolCallId);
+      const name = call.toolName;
+      if (!output || output.name !== name || (name !== "run_cmd" && name !== "run_code")) continue;
+      const key = resultKey(name, call.input, output.value);
+      if (!key) continue;
+      if (newest) current.set(key, name);
+      if (current.has(key)) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    if (!current.size) return null;
+    newest = false;
+  }
+  let match: RepeatedResult | null = null;
+  for (const [key, toolName] of current) {
+    const count = counts.get(key) ?? 0;
+    if (count >= RESULT_THRESHOLD && count > (match?.count ?? 0)) match = { toolName, count };
+  }
+  return match;
+}
+
 function signatureArgs(name: string, input: unknown): string {
   return (name === "run_cmd" ? commandKey(input) : null) ?? _toCanonicalJson(input);
 }
