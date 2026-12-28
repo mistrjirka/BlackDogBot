@@ -102,6 +102,7 @@ export interface ITelegramConfig {
 }
 
 export interface ISchedulerConfig {
+  historyTokens?: number;
   enabled: boolean;
   timezone?: string;
   maxParallelCrons?: number; // Max concurrent cron tasks. Default 1.

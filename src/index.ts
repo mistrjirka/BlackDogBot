@@ -290,10 +290,10 @@ async function mainAsync(): Promise<void> {
     fallbackSuccessMessage?: string,
     fallbackFailureMessage?: string,
     logInvalidChannelWarning?: boolean,
-  ): Promise<void> => {
+  ): Promise<number> => {
     const notificationChannels = channelRegistry.getNotificationChannels();
 
-    await notifySchedulerChannelsWithDedupAsync(
+    return notifySchedulerChannelsWithDedupAsync(
       notificationChannels,
       message,
       {
@@ -363,7 +363,7 @@ async function mainAsync(): Promise<void> {
           );
         }
 
-        await notifySchedulerChannelsAsync(
+        const delivered = await notifySchedulerChannelsAsync(
           message,
           "Failed to send cron message to",
           task.taskId,
@@ -371,6 +371,9 @@ async function mainAsync(): Promise<void> {
           "Fallback send also failed",
           true,
         );
+        if (!delivered && task.schedule.type === "interval") {
+          throw new Error("No notification channel accepted the interval message");
+        }
       };
 
       const executionContext: IExecutionContext = {

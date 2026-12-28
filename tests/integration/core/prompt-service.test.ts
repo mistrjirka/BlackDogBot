@@ -217,7 +217,8 @@ describe("PromptService", () => {
 
     expect(content).toContain("search_timed");
     expect(content).toContain("schedule_create");
-    expect(content).toContain("A fresh agent runs the instructions");
+    expect(content).toContain("Each interval task has its own persistent chat");
+    expect(content).toContain("save a summary even when silent");
     expect(content).toContain("notifyUser=false");
     expect(content).toContain("get_timed");
     expect(content).toContain("edit_instructions");

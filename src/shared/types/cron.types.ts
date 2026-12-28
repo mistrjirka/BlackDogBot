@@ -61,6 +61,7 @@ export interface IScheduledTask {
 
 export interface IExecutionContext {
   toolCallHistory: string[];
+  dryRun?: boolean;
   taskName?: string;
   taskDescription?: string;
   taskInstructions?: string;

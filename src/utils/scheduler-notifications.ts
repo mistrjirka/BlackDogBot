@@ -32,7 +32,7 @@ export async function notifySchedulerChannelsWithDedupAsync(
   message: string,
   options: ISchedulerNotificationOptions,
   deps: ISchedulerNotificationDeps,
-): Promise<void> {
+): Promise<number> {
   const deliveredTargets: Set<string> = new Set<string>();
 
   for (const channel of channels) {
@@ -87,4 +87,5 @@ export async function notifySchedulerChannelsWithDedupAsync(
       }
     }
   }
+  return deliveredTargets.size;
 }

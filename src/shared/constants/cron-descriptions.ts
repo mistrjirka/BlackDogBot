@@ -59,7 +59,7 @@ export const CRON_TOOL_DESCRIPTIONS: Record<string, string> = {
   send_message:
     "Send a Telegram message directly to the user who owns this agent. " +
     "No chat ID, token, or destination config is needed — it always reaches the correct user automatically. " +
-    "For scheduled tasks, two checks run before sending: " +
+    "On interval tasks this permission enables finish_task notifications. The agent compares prior runs. On one-time tasks two checks run before sending: " +
     "(1) Dispatch policy decides whether sending is appropriate: required deliverables (alerts, reports, summaries requested in task instructions) may send; operational chatter (progress/debug not requested for delivery) typically does not. " +
     "(2) Novelty comparison runs only after dispatch allows it; it compares the candidate message with previously sent messages from the same task using LLM judgment to decide if it is new enough. " +
     "If novelty check rejects the message, send_message returns sent=false with suppressedReason='novelty' and no Telegram message is sent. " +
@@ -70,7 +70,7 @@ export const CRON_TOOL_DESCRIPTIONS: Record<string, string> = {
   get_previous_message:
     "Get previously sent messages ranked by similarity to your proposed message. " +
     "Returns the top 10 most similar past messages (with timestamps and similarity scores). " +
-    "Search scope is vector-store history and has no fixed time window; it is limited by stored history and top-10 ranking. " +
+    "Interval tasks use get_run_history instead, scoped to this task. One-time search scope is vector-store history and has no fixed time window; it is limited by stored history and top-10 ranking. " +
     "Args: message (string, required — the message you plan to send).",
 
   read_file:

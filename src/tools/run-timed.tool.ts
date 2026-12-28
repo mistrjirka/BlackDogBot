@@ -96,6 +96,7 @@ export const runTimedTool = tool({
         const sentMessages: ISentMessage[] = [];
         const executionContext: IExecutionContext = {
           toolCallHistory: [],
+          dryRun: !input.sendToUser,
           taskName: task.name,
           taskDescription: task.description,
           taskInstructions: task.instructions,
@@ -123,6 +124,7 @@ export const runTimedTool = tool({
           const notificationChannels = channelRegistry.getNotificationChannels();
 
           messageSender = async (message: string): Promise<string | null> => {
+            let sent = false;
             for (const channel of notificationChannels) {
               try {
                 if (!messagingService.hasAdapter(channel.platform)) {
@@ -130,12 +132,15 @@ export const runTimedTool = tool({
                 }
                 const sender = messagingService.createSenderForChat(channel.platform, channel.channelId);
                 await sender(message);
+                sent = true;
               } catch (sendError) {
                 logger.error(`Failed to send message to ${channel.platform}:${channel.channelId}`, {
                   error: extractErrorMessage(sendError),
                 });
               }
             }
+            if (sent) sentMessages.push({ text: message, timestamp: new Date().toISOString() });
+            else if (task.schedule.type === "interval") throw new Error("No notification channel accepted the message");
             return generateId();
           };
         }

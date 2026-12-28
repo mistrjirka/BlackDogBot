@@ -168,6 +168,8 @@ const telegramConfigSchema = z.object({
 });
 
 const schedulerConfigSchema = z.object({
+  historyTokens: z.number().int().nonnegative().optional()
+    .describe("Prior interval chat tokens on activation. Default 10000. Zero disables automatic history."),
   enabled: z.boolean()
     .default(true)
     .describe("Whether the scheduler is active"),

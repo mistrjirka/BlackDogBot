@@ -274,6 +274,7 @@ export abstract class BaseAgentBase {
     userMessage: string,
     abortSignal?: AbortSignal,
     variableStore?: VariableStore,
+    conversation?: { messages: ModelMessage[]; onStep: (messages: ModelMessage[]) => void },
   ): Promise<IAgentResult> {
     this._ensureInitialized();
 
@@ -291,6 +292,7 @@ export abstract class BaseAgentBase {
       // Set status to show AI is thinking (in-flight)
       statusService.beginInFlight("llm_request", "Thinking...", {});
 
+      conversation?.messages.push({ role: "user", content: userMessage });
       let _429Retries: number = 0;
       let _genericRetries: number = 0;
       let contextRetries: number = 0;
@@ -319,7 +321,11 @@ export abstract class BaseAgentBase {
 
         const progressBeforeAttempt = this._generationProgressVersion;
         try {
-          result = await currentAgent.generate({ prompt: userMessage, abortSignal });
+          result = await currentAgent.generate(conversation ? {
+            messages: [...conversation.messages],
+            abortSignal,
+            onStepEnd: step => conversation.onStep(step.response.messages),
+          } : { prompt: userMessage, abortSignal });
           if (result.steps?.at(-1)?.finishReason === "length") {
             throw new LlmIncompleteResponseError("Model returned a truncated answer.");
           }

@@ -127,7 +127,14 @@ knowledge:
 scheduler:
   enabled: true
   timezone: Europe/Prague
+  historyTokens: 10000
 ```
+
+Each interval task has a private chat. At activation the scheduler loads recent complete turns, including silent results, up to the estimated `historyTokens` budget. Set it to zero to skip automatic loading. The active run uses the normal model window and chat compaction settings. Old tool results stay out of the prompt until requested through `get_run_history`.
+
+The agent ends each run with `finish_task`. Its summary stays internal. Only `notify=true` sends the supplied message. For conditional alerts set `notifyUser: false` and include `send_message` in the task tools. For a report each time set `notifyUser: true`. The agent compares prior dispatches itself when `messageDedupEnabled` is enabled. One-time jobs keep their original delivery rules.
+
+Each task starts with empty history on upgrade. The journal under `timed-history/` contains summaries, dispatch status and tool traces. Treat it as private data. It persists across restarts without automatic pruning. The budget limits model input, not disk usage. A manual `run_timed` preview reads history without adding a run. Other tools in a preview can still have side effects.
 
 ## Skills
 

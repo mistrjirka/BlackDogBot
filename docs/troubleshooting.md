@@ -59,4 +59,5 @@ If web search/scrape tools fail:
 
 1. Enable notifications for your chat/channel.
 2. Confirm channel notification flag in `~/.blackdogbot/channels.yaml`.
-3. Confirm task has `notifyUser: true`.
+3. For a scheduled report, check `notifyUser: true`. For conditional alerts, check `notifyUser: false` and the `send_message` permission.
+4. For recurring tasks, inspect the latest `finish_task` decision. A silent run records findings without sending anything. A dispatch means a channel accepted the message. It does not confirm that anyone read it.

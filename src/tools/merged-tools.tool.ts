@@ -66,9 +66,9 @@ export const scheduleCreateTool = tool({
   inputSchema: z.object(scheduleCommon).omit({ enabled: true }).extend({
     name: z.string().trim().min(1),
     description: z.string().trim().min(1),
-    instructions: z.string().trim().min(1).describe("Self-contained objective, sources, criteria, state and when to notify. The agent has no chat history."),
+    instructions: z.string().trim().min(1).describe("Self-contained objective, sources, criteria, state and when to notify. The agent cannot see the main chat. Recurring tasks retain their own prior results."),
     tools: z.array(z.string().min(1)).min(1).describe("Exact tool names for each run. Include send_message for conditional alerts."),
-    notifyUser: z.boolean().describe("true forwards every final answer to notification channels. For matches only use false plus send_message on a match."),
+    notifyUser: z.boolean().describe("true requests a report every run. For conditional alerts use false and include send_message in tools."),
     offsetFromDayStart: timePart.optional().describe("Local start time from midnight. For daily 09:00 use every={hours:24,minutes:0}, offsetFromDayStart={hours:9,minutes:0}."),
   }),
   execute: async (input, options) => {

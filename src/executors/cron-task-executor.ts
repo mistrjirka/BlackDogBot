@@ -31,7 +31,9 @@ export interface ICronTaskExecutorDeps {
 }
 
 /**
- * Executes a cron task with proper message routing:
+ * Recurring runs deliver only finish_task.message through the sender.
+ * Their internal summary must never be auto-forwarded to notification channels.
+ * One-time tasks retain the original routing:
  *
  * - The `send_message` tool (toolMessageSender) broadcasts to ALL notification channels.
  *   When the agent explicitly calls send_message, the message goes through unconditionally.
@@ -72,6 +74,7 @@ export async function executeCronTaskAsync(
 
     if (result.text) {
       deps.logInfo(`[Cron:${task.name}] Result: ${result.text}`, { taskId: task.taskId });
+      if (task.schedule.type === "interval") return;
       deps.broadcastCronMessage(task.name, result.text);
 
       if (task.notifyUser) {

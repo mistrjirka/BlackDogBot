@@ -4,6 +4,7 @@ import type { Tool } from "ai";
 
 import { canonicalToolCatalog, conciseToolDescriptions } from "./tool-descriptions.js";
 import { buildScheduledToolGuidance } from "./web-research-routing.js";
+import { IntervalRun, intervalPrompt } from "./interval-run.js";
 import { BaseAgentBase } from "./base-agent.js";
 import type { IAgentResult, IToolCallSummary } from "./base-agent.js";
 import type { IScheduledTask, IExecutionContext, ITraceCollector } from "../shared/types/index.js";
@@ -80,10 +81,23 @@ export class CronAgent extends BaseAgentBase {
     this._executionMutex = new Promise<void>((resolve): void => { releaseMutex = resolve; });
     await previousTask;
 
+    let run: IntervalRun | undefined;
     try {
-      return await this._executeTaskInnerAsync(task, messageSender, taskIdProvider, executionContext, traceCollector);
+      const scheduler = ConfigService.getInstance().getConfig().scheduler;
+      const activation = "Execute the scheduled task according to your instructions.\n\n" +
+        getCurrentTimeContext(scheduler?.timezone);
+      if (task.schedule.type === "interval") {
+        run = new IntervalRun(task, activation, scheduler?.historyTokens ?? 10_000,
+          executionContext.dryRun === true, traceCollector);
+        const current = run;
+        this.setMessagesSink(messages => { current.messages = messages; });
+      }
+      return await this._executeTaskInnerAsync(task, messageSender, taskIdProvider, executionContext,
+        run?.history.activation ?? activation, run, traceCollector);
     } finally {
+      this.setMessagesSink(null);
       releaseMutex!();
+      run?.history.close();
     }
   }
 
@@ -92,6 +106,8 @@ export class CronAgent extends BaseAgentBase {
     messageSender: MessageSender,
     taskIdProvider: TaskIdProvider,
     executionContext: IExecutionContext,
+    activation: string,
+    run?: IntervalRun,
     traceCollector?: ITraceCollector,
   ): Promise<IAgentResult> {
     executionContext.taskName = task.name;
@@ -109,8 +125,9 @@ export class CronAgent extends BaseAgentBase {
     );
 
     const config = ConfigService.getInstance().getConfig();
+    const policy = run ? intervalPrompt(basePrompt, task, run) : basePrompt.replace(/<\/?once_only>/g, "");
     const instructionsFor = (tools: ToolSet): string =>
-      [basePrompt, buildScheduledToolGuidance(Object.keys(tools))].filter(Boolean).join("\n\n") +
+      [policy, buildScheduledToolGuidance(Object.keys(tools))].filter(Boolean).join("\n\n") +
       `\n\n<task_context>\nTask: ${task.name}\nDescription: ${task.description}\nInstructions: ${task.instructions}\n</task_context>`;
     const appendCurrentTimeContext = (instruction: string): string =>
       `${instruction}\n\n${getCurrentTimeContext(config.scheduler?.timezone)}`;
@@ -120,13 +137,14 @@ export class CronAgent extends BaseAgentBase {
     const maxRebuildRestarts: number = 2;
 
     const resolveToolsAsync = async (): Promise<ToolSet> => this._resolveTools(
-      task.tools,
+      run ? task.tools.filter(name => name !== "send_message" && name !== "get_previous_message") : task.tools,
       messageSender,
       taskIdProvider,
       executionContext,
       (info: ICreateTableRebuildInfo): void => {
         pendingRebuild = info;
       },
+      run,
     );
 
     let tools: ToolSet = await resolveToolsAsync();
@@ -194,7 +212,7 @@ export class CronAgent extends BaseAgentBase {
           });
         }
 
-        if (traceCollector) {
+        if (traceCollector && !run) {
           traceCollector.addTrace({
             step: stepNumber,
             name: tc.name,
@@ -206,30 +224,23 @@ export class CronAgent extends BaseAgentBase {
       }
     };
 
-    this._buildAgent(
-      model,
-      instructionsFor(tools),
-      tools,
-      onStepAsync,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      (): boolean => pendingRebuild !== null,
+    const build = (available: ToolSet): void => this._buildAgent(
+      model, instructionsFor(tools), available, onStepAsync,
+      undefined, undefined, undefined, undefined, undefined,
+      () => pendingRebuild !== null || !!run?.finish,
     );
+    build(tools);
 
-    let currentInstruction: string = appendCurrentTimeContext(
-      "Execute the scheduled task according to your instructions.",
-    );
+    let currentInstruction = activation;
 
     // Shared store across the rebuild-restart loop: re-entering processMessageAsync
     // per restart would otherwise lose pre-restart variables (the dominant
     // RSS -> create_table -> write_table relay). Created before while(true) so it
     // outlives every restart; processMessageAsync borrows it (ownsStore=false).
-    const variableStore: VariableStore = new VariableStore();
+    const variableStore = run?.variables ?? new VariableStore();
     while (true) {
-      const result: IAgentResult = await this.processMessageAsync(currentInstruction, undefined, variableStore);
+      const result = await this.processMessageAsync(currentInstruction, undefined, variableStore, run);
+      if (run?.finish) return run.complete(messageSender);
 
       if (pendingRebuild !== null && rebuildCount < maxRebuildRestarts) {
         const info: ICreateTableRebuildInfo = pendingRebuild;
@@ -246,18 +257,7 @@ export class CronAgent extends BaseAgentBase {
 
         tools = await resolveToolsAsync();
 
-        this._buildAgent(
-          model,
-          instructionsFor(tools),
-          tools,
-          onStepAsync,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          (): boolean => pendingRebuild !== null,
-        );
+        build(tools);
 
         currentInstruction = appendCurrentTimeContext(
           `[System] A new tool "${info.toolName}" for the "${info.tableName}" table is now available. Continue the task and use it when needed.`,
@@ -276,6 +276,15 @@ export class CronAgent extends BaseAgentBase {
         pendingRebuild = null;
       }
 
+      if (run) {
+        // Repair a prose-only ending without replaying the task or its side effects.
+        build({ finish_task: tools.finish_task });
+        await this.processMessageAsync(
+          "End now with finish_task only. Use the existing results. Do not repeat any work.",
+          undefined, variableStore, run,
+        );
+        return run.complete(messageSender);
+      }
       return result;
     }
   }
@@ -290,6 +299,7 @@ export class CronAgent extends BaseAgentBase {
     taskIdProvider: TaskIdProvider,
     executionContext: IExecutionContext,
     onCreateTableRebuild?: (info: ICreateTableRebuildInfo) => void,
+    run?: IntervalRun,
   ): Promise<ToolSet> {
     const readTracker: FileReadTracker = new FileReadTracker();
     const supportsVision: boolean = AiProviderService.getInstance().getSupportsVision();
@@ -375,6 +385,8 @@ export class CronAgent extends BaseAgentBase {
     resolvedTools.inspect_variable = createInspectVariableTool(() => this._currentVariableStore);
     resolvedTools.run_code = createRunCodeTool(() => this._currentVariableStore);
     resolvedTools.verify_claim_evidence = createVerifyClaimEvidenceTool(() => this._currentVariableStore);
+
+    if (run) Object.assign(resolvedTools, run.tools());
 
     if (effectiveToolNames.includes("delegate_agent")) {
       attachDelegateAgentTool(resolvedTools, AiProviderService.getInstance().getModel());

@@ -380,7 +380,7 @@ export const addOnceToolInputSchema = z
       .min(1)
       .array()
       .min(1)
-      .describe("Tool names available to the task agent (required, at least one). send_message performs internal deduplication against previous cron messages."),
+      .describe("Tool names available to the task agent (required, at least one). Include send_message for conditional alerts."),
     ...requiredDatetimeFields,
     notifyUser: z.boolean()
       .describe("Whether to send a Telegram notification when this task completes (required)"),
@@ -410,7 +410,7 @@ export const addIntervalToolInputSchema = z.object({
     .min(1)
     .array()
     .min(1)
-    .describe("Tool names available to the task agent (required, at least one). send_message performs internal deduplication against previous cron messages."),
+    .describe("Tool names available to the task agent (required, at least one). Include send_message for conditional alerts."),
   every: z.object({
     hours: z.number()
       .int()

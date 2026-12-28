@@ -47,7 +47,7 @@ interface IDelegateWorkerOptions {
 function withoutDelegateAgent(tools: ToolSet): ToolSet {
   const workerTools: ToolSet = {};
   for (const [toolName, tool] of Object.entries(tools)) {
-    if (toolName !== "delegate_agent") {
+    if (toolName !== "delegate_agent" && toolName !== "finish_task") {
       workerTools[toolName] = tool;
     }
   }
@@ -97,7 +97,7 @@ export function attachDelegateAgentTool(
 export function createDelegateAgentTool(options: IDelegateAgentOptions) {
   return tool({
     description:
-      "Delegate one bounded task to a worker with the same effective tools, except delegate_agent itself.",
+      "Delegate one bounded task to a worker with the same effective tools, except delegation and final task delivery.",
     inputSchema: delegateAgentToolInputSchema,
     execute: async (
       { task }: { task: string },
