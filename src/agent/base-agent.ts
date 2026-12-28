@@ -18,6 +18,7 @@ import {
   DUPLICATE_ADVICE_PREFIX,
   returnedToBlockedCommand,
   repeatedResult,
+  resultAdvicePrefix,
   withLoopAdvice,
   getDuplicateToolCallLoopInfo,
   type IDuplicateToolCallLoopInfo,
@@ -720,12 +721,12 @@ export abstract class BaseAgentBase {
           // One step away from the offending tool. A fourth identical result
           // closes the turn, even if the agent alternates between two tools.
           activeToolNames = activeToolNames.filter(name => name !== repeated.toolName);
-          const finish = repeated.count >= 4 || activeToolNames.length === 0;
+          const finish = repeated.advised || repeated.count >= 4 || activeToolNames.length === 0;
           const instruction = finish
             ? "Answer using verified results. State what remains unknown."
             : "Use the existing result. Choose a different source or answer with what is known.";
-          messages = withLoopAdvice(messages, DUPLICATE_ADVICE_PREFIX +
-            `${repeated.toolName} returned identical output ${repeated.count} times in the last eight calls. ${instruction}`);
+          messages = withLoopAdvice(messages, resultAdvicePrefix(repeated.toolName) +
+            `${repeated.count} times in the last eight calls. ${instruction}`);
           if (finish) return { messages, activeTools: [], toolChoice: "none" as const };
         } else if (loopInfo.isLoopDetected) {
           const action = effectiveDuplicateCallback
