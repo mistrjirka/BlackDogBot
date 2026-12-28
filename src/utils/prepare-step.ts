@@ -70,11 +70,78 @@ function signatureArgs(name: string, input: unknown): string {
   return (name === "run_cmd" ? commandKey(input) : null) ?? _toCanonicalJson(input);
 }
 
+// A short detour does not reset a command that has already triggered advice.
+// Match tool call IDs, never the text inside stdout from another command.
+function wasAdvised(key: string, messages: ModelMessage[]): boolean {
+  const advised = new Set<string>();
+  let steps = 0;
+  for (let i = messages.length - 1; i >= 0 && steps < 8; --i) {
+    const message = messages[i];
+    if (message.role === "user") break;
+    if (message.role === "tool") {
+      for (const part of message.content) {
+        if (part.type !== "tool-result" || part.toolName !== "run_cmd" || part.output.type !== "json") continue;
+        const value = part.output.value;
+        if (value && typeof value === "object" && "error" in value && value.error === BLOCKED_COMMAND_ERROR &&
+            "recoveryAdvice" in value) advised.add(part.toolCallId);
+      }
+    }
+    if (message.role === "assistant" && Array.isArray(message.content)) {
+      ++steps;
+      if (message.content.some(part => part.type === "tool-call" && advised.has(part.toolCallId) &&
+          commandKey(part.input) === key)) return true;
+    }
+  }
+  return false;
+}
+
+export function returnedToBlockedCommand(messages: ModelMessage[]): boolean {
+  const last = messages.at(-1);
+  const call = messages.at(-2);
+  if (last?.role !== "tool" || call?.role !== "assistant" || !Array.isArray(call.content)) return false;
+  const calls = call.content.filter(part => part.type === "tool-call");
+  if (calls.length !== 1 || calls[0].toolName !== "run_cmd") return false;
+  const key = commandKey(calls[0].input);
+  return !!key && last.content.some(part => part.type === "tool-result" && part.toolCallId === calls[0].toolCallId &&
+    part.output.type === "json" && !!part.output.value && typeof part.output.value === "object" &&
+    "error" in part.output.value && part.output.value.error === BLOCKED_COMMAND_ERROR) &&
+    wasAdvised(key, messages.slice(0, -2));
+}
+
+export function latestUserTask(messages: ModelMessage[]): string {
+  const user = [...messages].reverse().find(message => message.role === "user");
+  return (typeof user?.content === "string" ? user.content :
+    user?.content.find(part => part.type === "text")?.text ?? "").slice(-2048);
+}
+
+// A trailing assistant message is an assistant prefill on some servers. Attach
+// recovery context to our own refusal, without changing actual command output.
+export function withLoopAdvice(messages: ModelMessage[], recommendation: string): ModelMessage[] {
+  const last = messages.at(-1);
+  if (last?.role === "tool") {
+    const currentTask = latestUserTask(messages);
+    const content = [...last.content];
+    for (const [i, part] of content.entries()) {
+      if (part.type !== "tool-result" || part.toolName !== "run_cmd" || part.output.type !== "json") continue;
+      const value = part.output.value;
+      if (!value || typeof value !== "object" || !("error" in value) || value.error !== BLOCKED_COMMAND_ERROR) continue;
+      content[i] = { ...part, output: { type: "json", value: { ...value, recoveryAdvice: recommendation, currentTask } } };
+      return [...messages.slice(0, -1), { ...last, content }];
+    }
+  }
+  // For other tools keep the last call and its real result together.
+  let index = messages.length - 1;
+  while (index >= 0 && messages[index].role !== "assistant") --index;
+  if (index < 0) return messages;
+  return [...messages.slice(0, index), { role: "assistant", content: recommendation }, ...messages.slice(index)];
+}
+
 // Compare only consecutive commands within this user turn. A think step does
 // not change the outside world. A different operation or new user request can.
 export function isRepeatedCommand(input: unknown, messages: ModelMessage[]): boolean {
   const key = commandKey(input);
   if (!key) return false;
+  if (wasAdvised(key, messages)) return true;
   let attempts = 0;
   const successful = new Set<string>();
   for (let i = messages.length - 1; i >= 0; --i) {

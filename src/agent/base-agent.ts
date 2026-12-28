@@ -16,6 +16,8 @@ import { AiProviderService } from "../services/ai-provider.service.js";
 import { DEFAULT_AGENT_MAX_STEPS, HARD_GATE_THRESHOLD_PERCENTAGE } from "../shared/constants.js";
 import {
   DUPLICATE_ADVICE_PREFIX,
+  returnedToBlockedCommand,
+  withLoopAdvice,
   getDuplicateToolCallLoopInfo,
   type IDuplicateToolCallLoopInfo,
 } from "../utils/prepare-step.js";
@@ -690,6 +692,14 @@ export abstract class BaseAgentBase {
 
         // A prepareStep override reaches the next inference in this same SDK
         // run. Await the adviser here instead of waiting for a future retry.
+        if (returnedToBlockedCommand(messages)) {
+          logger.warn("Command repeated after recovery advice, requesting a final answer", { stepNumber });
+          return {
+            activeTools: [],
+            toolChoice: "none" as const,
+            messages: withLoopAdvice(messages, "The same command was requested again after intervention. Tools are now disabled. Answer the current task from verified results only. State what is still unknown. Do not claim unperformed work."),
+          };
+        }
         const loopInfo = getDuplicateToolCallLoopInfo(stepNumber, messages);
         if (loopInfo.isLoopDetected) {
           const action = effectiveDuplicateCallback
@@ -704,10 +714,7 @@ export abstract class BaseAgentBase {
           }
           if (typeof action === "object") {
             logger.info("Applying duplicate-loop advice to current step", { stepNumber, duplicateCount: loopInfo.duplicateCount });
-            messages = [...messages, {
-              role: "assistant",
-              content: DUPLICATE_ADVICE_PREFIX + action.recommendation,
-            }];
+            messages = withLoopAdvice(messages, DUPLICATE_ADVICE_PREFIX + action.recommendation);
           }
         }
 
