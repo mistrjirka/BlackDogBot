@@ -348,7 +348,16 @@ describe("Scheduled task chat", () => {
       try {
         expect(formatScheduledTask(job)).toContain("Delivery: " + delivery);
         expect(formatScheduledTask(job)).not.toContain("Notify User: false");
-        expect(scheduledPrompt("base", job, run).includes("Omit recaps")).toBe(delivery === "on_match");
+        const prompt = scheduledPrompt("base", job, run);
+        expect(prompt.includes("Omit recaps")).toBe(delivery === "on_match");
+        expect(prompt.includes("west entrance")).toBe(delivery === "on_match");
+        if (delivery === "on_match") {
+          const examples = prompt.split("\n").filter(line => line.startsWith('{"notify"')).map(line => JSON.parse(line));
+          expect(examples).toHaveLength(2);
+          expect(examples[0].message).not.toContain("€8");
+          expect(examples[0].summary).toContain("€8");
+          expect(examples[1]).toMatchObject({ notify: false, message: "" });
+        }
       } finally { run.history.close(); }
     }
   });

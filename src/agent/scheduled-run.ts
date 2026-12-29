@@ -163,13 +163,20 @@ export class ScheduledRun {
   }
 }
 
+// Show the tool arguments, never a fixed layout for the Markdown itself.
+const changeExample = `Choose the fields independently. Write the exact text the recipient should see, then put all comparison work and reasons in the private summary. Do not explain exclusions to the recipient.
+Example for a change alert only. Previously sent: museum admission costs €8. Today admission still costs €8 and the west entrance has closed. The museum directs visitors to the east entrance.
+{"notify":true,"message":"**West entrance closed.** Use the [east entrance](https://museum.example/access).","summary":"West entrance closed, east open. Admission remains €8, previously sent."}
+If the next check repeats both facts:
+{"notify":false,"message":"","summary":"Both entrances and admission checked. No change."}
+Adapt to the job. The example is not source data.`;
+
 export function scheduledPrompt(base: string, task: IScheduledTask, run: ScheduledRun): string {
   const policy = run.delivery === "silent" ? "Notifications are disabled. Always finish silently."
     : run.delivery === "every_run" ? "Deliver the requested report each run with notify=true, including unchanged results when requested."
     : "Notify only when the task's alert condition is met. Otherwise finish silently.";
   const novelty = run.changesOnly
-    ? "Compare each candidate with the most recent dispatched value for that item. A newer article, different wording or another source for the same fact is not itself a change. Include only qualifying changes in message, even when one new item warrants sending. Omit recaps, prior run numbers and repeated access issues. If nothing remains, finish silently. " +
-      "Example: a delivery date was already announced. If a new article repeats it, stay silent. If the date is repeated and a fee is newly waived, announce only the waived fee."
+    ? "Compare each candidate with the most recent dispatched value for that item. A newer article, different wording or another source for the same fact is not itself a change. Include only qualifying changes in message. Omit recaps, prior run numbers and repeated access issues."
     : "";
   const aliases = task.tools.some(name => name === "send_message" || name === "get_previous_message")
     ? "Older instructions to send a message refer to finish_task. Read past deliveries with get_run_history."
@@ -177,5 +184,5 @@ export function scheduledPrompt(base: string, task: IScheduledTask, run: Schedul
   const observation = task.requireAnyResultFrom?.length
     ? `Start with a fresh observation using one of: ${task.requireAnyResultFrom.join(", ")}. History cannot satisfy this check. If all required sources fail, submit a private summary of the gap with notify=false. The scheduler records the failure.`
     : "";
-  return [base, aliases, monitoringDefaults(task.schedule.type), policy, novelty, observation].filter(Boolean).join("\n\n");
+  return [base, run.changesOnly ? changeExample : "", aliases, monitoringDefaults(task.schedule.type), policy, novelty, observation].filter(Boolean).join("\n\n");
 }
