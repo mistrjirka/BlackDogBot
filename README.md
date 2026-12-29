@@ -101,6 +101,8 @@ recovery because the bot may already have produced external effects.
 Container updates are skipped by default by this entry point. Optional container
 upgrades use separate canary checks and service-local rollback.
 
+BlackDogBot checks GitHub for stable releases at startup and every six hours when a known private Telegram chat has full access and notifications enabled. Each eligible chat gets one alert per newer version with a link to the release. The bot remembers deliveries across restarts. Use `/notifications_enable` or `/notifications_disable` to control both scheduled alerts and release alerts. Installing an update remains a separate step.
+
 See [upgrading older installations](docs/upgrade.md), [release assets](docs/releases.md),
 [guarded app updates](docs/guarded-self-update.md), and
 [guarded Docker updates](docs/guarded-container-update.md). Do not rerun

@@ -16,6 +16,7 @@ import { AiProviderService } from "./services/ai-provider.service.js";
 import { PromptService } from "./services/prompt.service.js";
 import { EmbeddingService } from "./services/embedding.service.js";
 import { VectorStoreService } from "./services/vector-store.service.js";
+import { startReleaseNotifications } from "./services/release-notifications.js";
 import { SchedulerService } from "./services/scheduler.service.js";
 import { MessagingService } from "./services/messaging.service.js";
 import { ChannelRegistryService } from "./services/channel-registry.service.js";
@@ -458,9 +459,20 @@ async function mainAsync(): Promise<void> {
   logger.info("BlackDogBot daemon is running.");
   reportServiceReadiness("daemon", "ready");
 
+  const stopReleaseNotifications = messagingService.hasAdapter("telegram")
+    ? startReleaseNotifications({
+        statePath: path.join(getBaseDir(), "release-notifications.json"),
+        channels: () => channelRegistry.getNotificationChannels(),
+        knownChats: () => TelegramHandler.getInstance().getKnownChatIds(),
+        send: (chat, text) => messagingService.createSenderForChat("telegram", chat)(text),
+        warn: message => logger.warn(message),
+      })
+    : undefined;
+
   // 11. Graceful shutdown
   const shutdownAsync = async (): Promise<void> => {
     logger.info("Shutdown signal received. Stopping BlackDogBot...");
+    stopReleaseNotifications?.();
     skillLoaderService.stopWatching();
 
     await MainAgent.getInstance().shutdownAsync().catch(() => {});
