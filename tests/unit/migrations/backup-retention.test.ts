@@ -4,6 +4,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeTestConfigAsync } from "../../helpers/test-config.js";
@@ -59,6 +60,16 @@ async function baseline(): Promise<string[]> {
   return paths;
 }
 
+// Pipe reads can split the helper's readiness message before the newline.
+async function expectLockReady(stdout: Readable): Promise<void> {
+  let ready = "";
+  for await (const chunk of stdout.iterator({ destroyOnReturn: false })) {
+    ready += chunk.toString();
+    if (ready.includes("\n")) break;
+  }
+  expect(ready).toBe("locked\n");
+}
+
 describe("verified backup retention", () => {
   it("refuses cleanup while a guarded deployment holds its lock", async () => {
     const [oldest, old] = await baseline();
@@ -66,8 +77,7 @@ describe("verified backup retention", () => {
     const helper = fileURLToPath(new URL("../../../scripts/hold-deploy-lock.py", import.meta.url));
     const holder = spawn("python3", [helper, state], { stdio: ["pipe", "pipe", "pipe"] });
     try {
-      const [ready] = await once(holder.stdout, "data");
-      expect(ready.toString()).toBe("locked\n");
+      await expectLockReady(holder.stdout);
       await expect(applyBackupRetentionAsync(options())).rejects.toThrow("An upgrade may be running");
       expect(await exists(oldest)).toBe(true);
       expect(await exists(old)).toBe(true);
@@ -85,7 +95,7 @@ describe("verified backup retention", () => {
     const helper = fileURLToPath(new URL("../../../scripts/hold-deploy-lock.py", import.meta.url));
     const holder = spawn("python3", [helper, otherState, activation], { stdio: ["pipe", "pipe", "pipe"] });
     try {
-      await once(holder.stdout, "data");
+      await expectLockReady(holder.stdout);
       await expect(applyBackupRetentionAsync(options())).rejects.toThrow("An upgrade may be running");
       expect(await exists(oldest)).toBe(true);
     } finally {
