@@ -55,8 +55,8 @@ export function setupTelegramCommands(bot: Bot): void {
       "/cancel — Stop current generation and delete the active prompt",
       "/steer <message> — Explicitly steer the current run (mid-run text is steered automatically)",
       "/queue <message> — Queue a message until the current run finishes",
-      "/notifications_enable — Enable cron notifications for this chat",
-      "/notifications_disable — Disable cron notifications for this chat",
+      "/notifications_enable — Enable task and release notifications for this chat",
+      "/notifications_disable — Disable task and release notifications for this chat",
       "/status — Show current chat status",
       "/models — Show active model/provider and model command help",
       "/models list [provider] [filter] — List tool-capable models",
@@ -225,7 +225,7 @@ export function setupTelegramCommands(bot: Bot): void {
       receiveNotifications: true,
     });
 
-    await ctx.reply("✅ Notifications *enabled* for this chat. You will receive cron task alerts here.", {
+    await ctx.reply("✅ Notifications *enabled* for this chat. Task alerts enabled. Full-access private chats also receive stable release alerts.", {
       parse_mode: "Markdown",
     });
     logger.info("Notifications enabled via command", { chatId });
@@ -244,7 +244,7 @@ export function setupTelegramCommands(bot: Bot): void {
 
     if (success) {
       await ctx.reply(
-        "🔕 Notifications *disabled* for this chat. You will no longer receive cron task alerts here.",
+        "🔕 Notifications *disabled* for this chat. Task and release alerts are off.",
         { parse_mode: "Markdown" }
       );
       logger.info("Notifications disabled via command", { chatId });
