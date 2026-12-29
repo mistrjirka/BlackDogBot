@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.1
+
+- Let scheduled tasks write free-form Markdown in `finish_task.message`. The agent chooses the layout and describes source quality. The bot no longer enforces a fixed item format or filters links.
+- Keep web links intact across saved previews, inspection pages and printed output. Show where to continue reading a saved result or fetch the next section of a page.
+- Retain short page reads for quote checks. Label shortened arguments and result previews in Telegram progress updates.
+- Show the effective delivery policy in scheduled task details. Preserve a private record when required sources fail without treating the check as complete.
+- Give change alerts examples that separate new information from private notes. The model still decides what changed and can repeat earlier details.
+
 ## v0.4.0
 
 - Give each scheduled task a private history across runs. Existing tasks import earlier notifications so monitors can compare new findings with what you already received.
