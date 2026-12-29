@@ -1,3 +1,4 @@
+import { shortenForDisplay } from "../utils/text-window.js";
 import { createRunCodeTool } from "../tools/run-code.tool.js";
 import type { ToolSet, LanguageModel } from "ai";
 import type { Tool } from "ai";
@@ -166,9 +167,9 @@ export class CronAgent extends BaseAgentBase {
       }
 
       for (const tc of toolCalls) {
-        const argsStr = JSON.stringify(tc.input).slice(0, 500);
+        const argsStr = shortenForDisplay(JSON.stringify(tc.input), 500);
         const resultStr = tc.result !== undefined 
-          ? JSON.stringify(tc.result).slice(0, 500) 
+          ? shortenForDisplay(JSON.stringify(tc.result), 500)
           : "(pending)";
         this._logger.debug(`Step ${stepNumber}: tool_call ${tc.name} ${argsStr}`);
         this._logger.debug(`Step ${stepNumber}: tool_result ${tc.name} ${resultStr}`);

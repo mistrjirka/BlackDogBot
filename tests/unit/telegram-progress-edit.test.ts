@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   _buildProgressText,
+  _formatProgressCall,
   _startTelegramProgressHeartbeat,
   _parseQueueCommand,
   _tryEditMessageTextAsync,
@@ -36,7 +37,7 @@ describe("Telegram progress message length", () => {
   it("falls back to the status line when a single step is huge", () => {
     const text: string = _buildProgressText("⚙️ Working...", [`Step 1: ${"x".repeat(6000)}`]);
 
-    expect(text).toBe("⚙️ Working...");
+    expect(text).toBe("⚙️ Working...\n[Step details omitted due to length]");
   });
 
   it("renders context usage and a compaction line in the progress trace", () => {
@@ -157,5 +158,24 @@ describe("Telegram progress heartbeat", () => {
     expect(finished).toBe(true);
     await vi.advanceTimersByTimeAsync(90_000);
     expect(editMessageText).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Telegram tool limits", () => {
+  it("labels partial results separately from source limits, without displaying the source", () => {
+    const call = { name: "mcp.searxng.web_url_read", input: {} };
+    const result = [{ type: "text", text: JSON.stringify({ variable: "v", savedToVariable: "v", previewOnly: true, preview: "private" }) },
+      { type: "text", text: "[Page limit reached at 4000 chars. The source may continue.]" }];
+    expect(_formatProgressCall({ ...call, result })).toBe(call.name + " [page limit reached] [result preview]");
+    expect(_formatProgressCall({ ...call, result: [{ type: "text", text: "private" }] })).toBe(call.name);
+    expect(_formatProgressCall({ name: "run_code", input: {}, result: { truncated: true, fullOutputVariable: "v" } })).toBe("run_code [print preview]");
+    expect(_formatProgressCall({ name: "run_code", input: {}, result: { truncated: true, outputPrefixVariable: "v" } })).toBe("run_code [print truncated]");
+    expect(_formatProgressCall({ name: "inspect_variable", input: {}, result: "[variable v; chars 0-5/24; nextOffset: 5; more saved text available; sourceUrl: untracked]" })).toBe("inspect_variable [more saved text]");
+  });
+
+  it("labels omitted argument text and does not display partial links", () => {
+    const url = "https://example.org/" + "a".repeat(600);
+    const command = "curl " + url;
+    expect(_formatProgressCall({ name: "run_cmd", input: { command } })).toBe(`run_cmd curl  [${url.length} chars omitted]`);
   });
 });

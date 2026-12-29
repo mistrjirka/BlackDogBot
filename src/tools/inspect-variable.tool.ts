@@ -80,7 +80,7 @@ export function createInspectVariableTool(getStore: () => VariableStore | null) 
         // Render only. Raw stored data and UTF-16 pagination stay unchanged.
         value: toWellFormedText(
           `[variable ${output.name}; chars ${output.offset}-${end}/${output.totalChars}; ` +
-          `nextOffset: ${output.nextOffset ?? "none"}; sourceUrl: ${output.sourceUrl ?? "untracked"}]
+          `nextOffset: ${output.nextOffset ?? "none"}; ${output.nextOffset !== null ? "more saved text available; " : ""}sourceUrl: ${output.sourceUrl ?? "untracked"}]
 ${output.content}`,
         ),
       };

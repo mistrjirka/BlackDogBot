@@ -403,6 +403,22 @@ export class VariableStore {
   }
 }
 
+// A page limit applies to the source, independently of any saved preview.
+// Equality alone does not establish that the source has additional text.
+function pageWindow(text: string, input: unknown): { text: string; notice?: string } {
+  if (!_isPlainObject(input) || input.readHeadings === true || input.maxLength !== text.length ||
+      !text.length || text.startsWith("MCP_TOOL_FAILED")) return { text };
+  const start = input.startChar ?? 0;
+  if (typeof start !== "number" || !Number.isSafeInteger(start) || start < 0) return { text };
+  // A URL touching the boundary may be incomplete. Resume before it.
+  const end = linkSafeEnd(text + "x", 0, text.length);
+  const retry = end < text.length ? " Possible incomplete link withheld. Increase maxLength to include it." : "";
+  return {
+    text: text.slice(0, end),
+    notice: `[Page limit reached at ${text.length} chars. The source may continue. For later source text use web_url_read with the same URL and filters, startChar=${start + end}.${retry} Saved variable offsets apply only to this response.]`,
+  };
+}
+
 /**
  * Wraps a whole tool set so every executable tool:
  *   - resolves variable references in its input before `execute`, and
@@ -448,20 +464,38 @@ export function wrapToolSetWithVariables(
         if (!store || converted.type !== "content" || !Array.isArray(converted.value)) return converted;
         const textParts = converted.value.filter((part) => part.type === "text" && typeof part.text === "string");
         if (!textParts.length) return converted;
-        const combined = textParts.map((part) => part.text).join("\n\n");
-        if (combined.length < CAPTURE_THRESHOLD_CHARS) return converted;
-        let payload: unknown = combined;
-        if (textParts.length === 1) {
-          try { payload = JSON.parse(combined); } catch { /* ordinary text */ }
-        }
-        const outputValue: unknown = (args as { output?: unknown }).output;
+        const outputValue: unknown = args.output;
         const fetchedUrl = outputValue && typeof outputValue === "object"
           ? sourceByResult.get(outputValue) : undefined;
         const sourceUrl = fetchedUrl ?? (/^mcp\.stealth\.browser_read_(text|html)$/.test(toolName)
           ? store.getBrowserSourceUrl() ?? undefined : undefined);
+        const raw = textParts.map((part) => part.text).join("\n\n");
+        const { text: combined, notice } = toolName === "mcp.searxng.web_url_read" && textParts.length === 1
+          ? pageWindow(raw, args.input) : { text: raw };
+        const extra = notice ? [{ type: "text" as const, text: notice }] : [];
+        if (combined.length < CAPTURE_THRESHOLD_CHARS) {
+          // Short final pages stay visible inline, but need their own source
+          // variable so a quote can be checked against the right page.
+          if (fetchedUrl && combined.length && textParts.length === 1) {
+            const saved = store.maybeCapture(toolName, combined, true, sourceUrl);
+            if (_isPlainObject(saved) && typeof saved.variable === "string") {
+              extra.push({ type: "text", text: `[Saved this response as ${saved.variable}]` });
+            }
+          }
+          if (!extra.length) return converted;
+          const parts = converted.value.map(part => part.type === "text" ? { ...part, text: combined } : part);
+          return { type: "content" as const, value: [
+            ...parts.filter(part => part.type !== "text" || part.text), ...extra,
+          ] };
+        }
+        let payload: unknown = combined;
+        if (textParts.length === 1 && !notice) {
+          try { payload = JSON.parse(combined); } catch { /* ordinary text */ }
+        }
         const stub = store.maybeCapture(toolName, payload, true, sourceUrl);
         return { type: "content" as const, value: [
           { type: "text" as const, text: JSON.stringify(stub) },
+          ...extra,
           ...converted.value.filter((part) => part.type !== "text"),
         ] };
       } } : {}),
@@ -1046,7 +1080,7 @@ function _buildStub(
     type,
     sizeBytes,
     note: (previewOnly
-      ? `SAVED TO VARIABLE: ${name}. The preview is partial. Use readNextWith for the next part of this saved result or run_code to filter it. Copy complete links from the saved text. `
+      ? `SAVED TO VARIABLE: ${name}. The preview is partial. ${typeof value === "string" ? `Showing ${offset} of ${value.length} saved characters. ` : ""}Use readNextWith for the next part of this saved result or run_code to filter it. Copy complete links from the saved text. `
       : `SAVED TO VARIABLE: ${name}. The entire result is already visible in preview; you do NOT need to fetch or inspect it again. `) +
       `To pass the full value use {"type":"variable","name":"${name}"} only in supported inputs. ` +
       `This is not a shell variable; run_cmd cannot read it.`,

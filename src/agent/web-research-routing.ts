@@ -21,7 +21,7 @@ export function buildWebResearchRoutingInstruction(toolNames: readonly string[])
     ? `1. DISCOVER with ${search}. If given a URL, skip search. If an engine denies access, use another source instead of repeating the same search.`
     : "1. DISCOVER sources from supplied links or available search results. When a URL is already supplied, skip searching.");
   instructions.push(reader
-    ? `2. READ with ${reader}. Copy the exact URL from the task or a result. Never invent or repeat query parameters.`
+    ? `2. READ with ${reader}. Copy the exact URL from the task or a result, including the full query string. Use the reader's pagination options without editing the URL.`
     : "2. READ the relevant page with an available reader. Check that it returned the requested content.");
 
   if (open && navigate && read) {

@@ -103,6 +103,7 @@ describe("run_code: separate data-only blackboard processing", () => {
       display: string; fullOutputVariable?: string; outputPrefixVariable: string;
       output: Record<string, number>; nextWith: { arguments: { offset: number } };
     };
+    expect(result).toMatchObject({ displayNotice: expect.stringContaining("Last 11000 characters not saved") });
     expect(result.display).toHaveLength(3000);
     expect(result.fullOutputVariable).toBeUndefined();
     expect(result.output).toEqual({ producedChars: 75000, shownChars: 3000,

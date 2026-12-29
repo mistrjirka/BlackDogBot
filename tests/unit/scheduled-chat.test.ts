@@ -100,6 +100,24 @@ describe("Scheduled task chat", () => {
     } finally { h.close(); }
   });
 
+  it("defers a link straddling a history page and resumes at its Unicode offset", () => {
+    const data = "🌍".repeat(7800) + " https://news.example/" + "x".repeat(400);
+    const source = new TaskHistory(task.taskId, "check", false);
+    source.record(1, [{ name: "probe", result: { data } }]);
+    source.finish(silent, "silent");
+    source.close();
+    const h = new TaskHistory(task.taskId, "next", true);
+    try {
+      const first = h.read(undefined, 1, 1);
+      expect(first.continuationHint).toContain("nextOffset");
+      expect(first.page).not.toContain("https");
+      const second = h.read(undefined, 1, 1, first.nextOffset!);
+      expect(second.page).toMatch(/^https:/);
+      expect(JSON.parse(first.page! + second.page!).calls[0].result.data).toBe(data);
+      expect(second.nextOffset).toBeNull();
+    } finally { h.close(); }
+  });
+
   it("reopens recent complete turns within budget, isolates tasks and pages archived calls", () => {
     const data = "🌍".repeat(9000);
     for (let i = 1; i <= 7; i++) {

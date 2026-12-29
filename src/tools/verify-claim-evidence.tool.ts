@@ -56,8 +56,8 @@ export function createVerifyClaimEvidenceTool(getStore: () => VariableStore | nu
         const status = !quoteFound ? "quote_not_found" : scopeMismatch ? "scope_mismatch"
           : !sourceUrl ? "source_unattributed" : "passage_found";
         return { claim, sourceVariable, originalVariable, sourceUrl, status, quoteFound,
-          quotedPassage: quoteFound ? quote.slice(0, 200) : undefined,
-          note: !quoteFound ? "Quote not found in retained source; obtain and check the actual page."
+          quotedPassage: quoteFound ? quote : undefined,
+          note: !quoteFound ? "Quote not found in this saved response. Check that the selected variable contains the relevant page or section."
             : scopeMismatch ? "Quoted evidence explicitly concerns the other console. It cannot prove this platform claim."
               : !sourceUrl ? "Exact quote exists but source URL is untracked. No semantic entailment or provenance verification."
                 : "Exact passage exists in a URL-attributed source; this does not establish that the passage entails the claim.",

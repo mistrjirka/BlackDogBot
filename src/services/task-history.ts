@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { linkSafeEnd, shortenForDisplay } from "../utils/text-window.js";
 import { getBaseDir } from "../utils/paths.js";
 import { countTokens } from "../utils/token-tracker.js";
 import { redactSensitiveData } from "../utils/log-redaction.js";
@@ -153,11 +154,12 @@ export class TaskHistory {
       records.set(row.id, prefix + clean(line));
       if (fits()) continue;
       if (records.size === 1 || row.id === dispatched?.id) {
-        let excerpt = clean(summary).slice(0, 4000);
+        const full = clean(summary);
+        let excerpt = full.slice(0, linkSafeEnd(full, 0, 4000));
         while (excerpt.length) {
           records.set(row.id, prefix + excerpt + " [details omitted]");
           if (fits()) break;
-          excerpt = excerpt.slice(0, Math.floor(excerpt.length / 2));
+          excerpt = excerpt.slice(0, linkSafeEnd(excerpt, 0, Math.floor(excerpt.length / 2)));
         }
         if (excerpt) continue;
       }
@@ -177,7 +179,7 @@ export class TaskHistory {
       return {
         runs: rows.slice(0, 5).map(row => ({
           runId: row.id, activation: row.activation, delivery: row.delivery ?? "unfinished",
-          summary: row.finish && parseFinish(row.finish).summary.slice(0, 4000),
+          summary: row.finish && shortenForDisplay(parseFinish(row.finish).summary, 4000),
         })),
         nextBefore: rows.length > 5 ? rows[4].id : null,
       };
@@ -186,16 +188,23 @@ export class TaskHistory {
     const run = this.db.prepare<[number], Pick<Run, "delivery">>("SELECT delivery FROM runs WHERE id = ?").get(runId);
     if (!run) return { error: "Unknown previous run" };
     const data = step === undefined
-      ? this.db.prepare<[number, number], { page: string | null }>("SELECT substr(finish, ?, 8001) AS page FROM runs WHERE id = ?").get(offset + 1, runId)
-      : this.db.prepare<[number, number, number], { page: string }>("SELECT substr(calls, ?, 8001) AS page FROM steps WHERE run = ? AND step = ?")
+      ? this.db.prepare<[number, number], { page: string | null }>("SELECT substr(finish, ?, 8008) AS page FROM runs WHERE id = ?").get(offset + 1, runId)
+      : this.db.prepare<[number, number, number], { page: string }>("SELECT substr(calls, ?, 8008) AS page FROM steps WHERE run = ? AND step = ?")
         .get(offset + 1, runId, step);
     const page = data?.page;
     const steps = this.db.prepare("SELECT step FROM steps WHERE run = ? ORDER BY step").pluck().all(runId);
     // SQLite substr counts Unicode code points, not JS UTF-16 code units.
-    const chars = Array.from(page ?? "");
+    const text = page ?? "";
+    const limit = Array.from(text).slice(0, 8000).join("").length;
+    const safeEnd = linkSafeEnd(text, 0, limit);
+    // A single link larger than the whole page must still allow forward progress.
+    const shown = text.slice(0, safeEnd || limit);
+    const more = shown.length < text.length;
     return {
-      runId, delivery: run.delivery ?? "unfinished", steps, page: page ? chars.slice(0, 8000).join("") : null,
-      nextOffset: chars.length > 8000 ? offset + 8000 : null,
+      runId, delivery: run.delivery ?? "unfinished", steps, page: shown || null,
+      nextOffset: more ? offset + Array.from(shown).length : null,
+      ...(more ? { continuationHint: safeEnd ? "Partial JSON. Continue at nextOffset."
+        : "Link exceeds page size. Join the next page before using it." } : {}),
     };
   }
 }

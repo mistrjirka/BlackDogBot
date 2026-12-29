@@ -4,7 +4,7 @@ import { z } from "zod";
 import { convertMcpResultToModelOutput, formatMcpTransportFailure } from "../../src/services/mcp.service.js";
 import { VariableStore, wrapToolSetWithVariables, MAX_VARIABLE_BYTES } from "../../src/utils/variable-store.js";
 
-function wrapMcp(text: string, withImage = false) {
+function wrapMcp(text: string, withImage = false, name = "mcp.searxng.searxng_web_search") {
   const store = new VariableStore();
   const original = {
     inputSchema: z.object({}),
@@ -14,8 +14,8 @@ function wrapMcp(text: string, withImage = false) {
       ...(withImage ? [{ type: "file", data: { type: "data", data: "ZmFrZQ==" }, mediaType: "image/png" }] : []),
     ] }),
   };
-  const tool = wrapToolSetWithVariables({ "mcp.searxng.searxng_web_search": original } as unknown as ToolSet, () => store)["mcp.searxng.searxng_web_search"];
-  const convert = () => tool.toModelOutput!({ output: { content: [{ type: "text", text }] } } as never) as { type: string; value: Array<{type: string; text?: string }> };
+  const tool = wrapToolSetWithVariables({ [name]: original } as unknown as ToolSet, () => store)[name];
+  const convert = (input = {}) => tool.toModelOutput!({ input, output: { content: [{ type: "text", text }] } } as never) as { type: string; value: Array<{type: string; text?: string }> };
   return { store, convert };
 }
 
@@ -117,5 +117,32 @@ describe("MCP tool failures keep unambiguous result status", () => {
       .toContain("MCP_CONNECTION_ERROR");
     expect(formatMcpTransportFailure("Session not found"))
       .toBe("MCP tool error: Session not found");
+  });
+});
+
+describe("source page limits", () => {
+  const page = (text: string) => wrapMcp(text, false, "mcp.searxng.web_url_read");
+  it("separates saved preview offsets from source offsets", () => {
+    const { convert, store } = page("a".repeat(4000));
+    const { value } = convert({ maxLength: 4000, startChar: 2000 });
+    const stub = JSON.parse(value[0].text!);
+    expect(stub.note).toContain(`Showing ${stub.preview.length} of 4000 saved characters`);
+    expect(stub.readNextWith.arguments.offset).toBe(stub.preview.length);
+    expect(value[1].text).toContain("startChar=6000");
+    expect(store.get(stub.variable)).toBe("a".repeat(4000));
+  });
+  it("marks possible continuation even inline, unless the limit did not apply", () => {
+    const { convert } = page("a".repeat(2000));
+    expect(convert({ maxLength: 2000 }).value[1].text).toContain("may continue");
+    expect(convert({ maxLength: 2001 }).value).toHaveLength(1);
+    expect(convert({ maxLength: 2000, readHeadings: true }).value).toHaveLength(1);
+    expect(convert({}).value).toHaveLength(1);
+  });
+  it("resumes before a URL reaching the page boundary", () => {
+    const text = "News https://news.example/partial";
+    const { value } = page(text).convert({ maxLength: text.length, startChar: 80 });
+    expect(value[0].text).toBe("News ");
+    expect(value[1].text).toContain("startChar=85");
+    expect(value[1].text).toContain("Increase maxLength");
   });
 });

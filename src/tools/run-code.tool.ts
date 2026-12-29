@@ -155,7 +155,15 @@ export function createRunCodeTool(getStore: () => VariableStore | null) {
           };
         }
       }
-      if (!result.returned) return { ok: true, ...displayInfo, note: "Inspection only. No returned value stored." };
+      if (result.truncated) {
+        const { shownChars, producedChars, unbufferedChars } = result.output;
+        const saved = displayInfo.fullOutputVariable || displayInfo.outputPrefixVariable;
+        const lost = saved ? unbufferedChars : producedChars - shownChars;
+        displayInfo.displayNotice = `Showing ${shownChars} of ${producedChars} printed characters.` +
+          (displayInfo.nextWith ? " Use nextWith to read more saved output." : "") +
+          (lost ? ` Last ${lost} characters not saved. Print a smaller selection.` : "");
+      }
+      if (!result.returned) return { ok: true, ...displayInfo, note: "Inspection only. No return value." };
       const stub = store.maybeCapture("code", result.value, true, sourceUrl, "derived", derivedFrom);
       if (stub && typeof stub === "object" && "error" in stub) return { ok: false, ...(stub as object) };
       return { ok: true, ...stub as object, ...displayInfo };

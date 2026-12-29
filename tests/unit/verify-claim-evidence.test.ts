@@ -150,3 +150,21 @@ describe("web research evidence verifier", () => {
     expect(store.getSourceUrl(blocked.variable)).toBeUndefined();
   });
 });
+
+it("retains a short final page for quotation checks without shortening the quoted URL", async () => {
+  const { store, call } = fixture();
+  const passage = "Rail service resumes on Monday. " + "https://rail.example/" + "a".repeat(220);
+  const name = "mcp.searxng.web_url_read";
+  const wrapped = wrapToolSetWithVariables({ [name]: {
+    execute: async () => ({ text: passage }),
+    toModelOutput: () => ({ type: "content", value: [{ type: "text", text: passage }] }),
+  } } as unknown as ToolSet, () => store)[name];
+  const input = { url: "https://rail.example/news", startChar: 4000, maxLength: 4000 };
+  const output = await wrapped.execute!(input, noOptions);
+  const result = wrapped.toModelOutput!({ input, output, toolCallId: "page" }) as { value: { text: string }[] };
+  const variable = store.names().at(-1)!;
+  expect(result.value[0].text).toBe(passage);
+  expect(result.value[1].text).toContain(variable);
+  const checked = await call([{ claim: "Rail service resumes on Monday.", sourceVariable: variable, exactQuote: passage }]);
+  expect(checked).toMatchObject({ results: [{ status: "passage_found", sourceUrl: input.url, quotedPassage: passage }] });
+});

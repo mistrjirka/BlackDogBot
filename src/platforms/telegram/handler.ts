@@ -13,6 +13,7 @@ import type { IChatImageAttachment } from "../../agent/main-agent.js";
 import type { IIncomingMessage } from "../../shared/types/messaging.types.js";
 import type { IPlatformDeps } from "../types.js";
 import type { ITelegramConfig } from "./types.js";
+import { shortenForDisplay } from "../../utils/text-window.js";
 import { generateId } from "../../utils/id.js";
 import { splitTelegramMessage } from "../../utils/telegram-message.js";
 import {
@@ -109,8 +110,8 @@ export function _buildProgressText(status: string, stepLogs: string[], contextLi
   }
 
   if (text.length > PROGRESS_MAX_LENGTH) {
-    // A single step is unusually large; fall back to the status line.
-    return statusWithContext;
+    const hidden = statusWithContext + "\n[Step details omitted due to length]";
+    return hidden.length <= PROGRESS_MAX_LENGTH ? hidden : statusWithContext;
   }
 
   return text;
@@ -205,7 +206,7 @@ function createProgressOnStep(
     const filteredToolCalls: IToolCallSummary[] = toolCalls.filter((tc: IToolCallSummary): boolean => tc.name !== "think");
     let formatted: string | null = null;
     if (filteredToolCalls.length > 0) {
-      formatted = filteredToolCalls.map((tc: IToolCallSummary): string => _formatToolCall(tc.name, tc.input)).join(", ");
+      formatted = filteredToolCalls.map(_formatProgressCall).join(", ");
       stepLogs.push(workerStepNumber === undefined ? `Step ${stepNumber}: ${formatted}` : `  ${stepNumber}.${workerStepNumber}: ${formatted}`);
     }
     onStepLogged?.(stepNumber, toolCalls, formatted);
@@ -1355,13 +1356,8 @@ export class TelegramHandler {
 //#region Private Functions
 
 const RESPONSE_TRUNCATE_LENGTH: number = 5000;
-const TOOL_ARG_TRUNCATE_STEPS: number[] = [500, 250, 125];
+const TOOL_ARG_LIMIT = 500;
 const MAX_BLOCKQUOTE_LENGTH: number = 3000;
-
-function _truncateArg(arg: string, maxLength: number): string {
-  if (arg.length <= maxLength) return arg;
-  return arg.slice(0, maxLength) + "…";
-}
 
 function _compactStepLogs(stepLogs: string[], maxLength: number): string[] {
   if (stepLogs.length === 0) return [];
@@ -1385,42 +1381,40 @@ function _compactStepLogs(stepLogs: string[], maxLength: number): string[] {
   return result;
 }
 
-function _formatToolCall(name: string, input: Record<string, unknown>): string {
-  const key: string | undefined = TOOL_PRIMARY_KEY[name];
-  const reasoningSuffix: string = _formatReasoningSuffix(input);
-
-  const escapedName: string = _escapeTelegramHtml(name);
-
-  if (!key || !(key in input)) {
-    return reasoningSuffix.length > 0 ? `${escapedName} ${reasoningSuffix}` : escapedName;
+// Show the kind of limit without putting tool output into the chat.
+function _outputNotices(name: string, result: unknown): string[] {
+  const labels: string[] = [];
+  let value = result;
+  if (name.startsWith("mcp.") && Array.isArray(result)) {
+    if (result.some(part => typeof part?.text === "string" && part.text.startsWith("[Page limit reached at "))) labels.push("[page limit reached]");
+    value = result[0]?.text;
   }
-
-  const val: unknown = input[key];
-  let formattedArgs: string;
-
-  if (typeof val === "object" && val !== null) {
-    let argsStr: string = JSON.stringify(val, null, 2);
-    
-    for (const maxLen of TOOL_ARG_TRUNCATE_STEPS) {
-      if (argsStr.length <= maxLen) break;
-      argsStr = _truncateArg(argsStr, maxLen);
-    }
-    
-    formattedArgs = ` ${argsStr}`;
-  } else {
-    let valStr: string = String(val ?? "");
-    
-    for (const maxLen of TOOL_ARG_TRUNCATE_STEPS) {
-      if (valStr.length <= maxLen) break;
-      valStr = _truncateArg(valStr, maxLen);
-    }
-    
-    formattedArgs = ` ${valStr}`;
+  if (name === "inspect_variable" && typeof value === "string" && /^\[variable [^\n]+; nextOffset: \d+;/.test(value)) {
+    return ["[more saved text]"];
   }
+  if (typeof value === "string" && value.startsWith('{"variable":')) {
+    try { value = JSON.parse(value); } catch { return labels; }
+  }
+  if (!value || typeof value !== "object") return labels;
+  if ("previewOnly" in value && value.previewOnly === true && "savedToVariable" in value) {
+    labels.push("[result preview]");
+  }
+  if (name === "run_code" && "truncated" in value && value.truncated === true) {
+    labels.push("fullOutputVariable" in value ? "[print preview]" : "[print truncated]");
+  }
+  return labels;
+}
 
-  return reasoningSuffix.length > 0
-    ? `${escapedName}${formattedArgs} ${reasoningSuffix}`
-    : `${escapedName}${formattedArgs}`;
+export function _formatProgressCall({ name, input, result }: IToolCallSummary): string {
+  const key = TOOL_PRIMARY_KEY[name];
+  const parts = [name];
+  if (key && key in input) {
+    const val = input[key];
+    const arg = typeof val === "object" && val !== null ? JSON.stringify(val, null, 2) : String(val ?? "");
+    parts.push(shortenForDisplay(arg, TOOL_ARG_LIMIT));
+  }
+  parts.push(..._outputNotices(name, result), _formatReasoningSuffix(input));
+  return parts.filter(Boolean).join(" ");
 }
 
 function _withSplitNotice(text: string): string {
@@ -1475,7 +1469,7 @@ function _formatReasoningSuffix(input: Record<string, unknown>): string {
     return "";
   }
 
-  const preview: string = trimmed.length > 60 ? `${trimmed.slice(0, 60)}…` : trimmed;
+  const preview: string = shortenForDisplay(trimmed, 60);
 
   return `[reasoning: ${preview}]`;
 }

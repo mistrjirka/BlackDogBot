@@ -21,6 +21,7 @@ describe("inspect_variable", () => {
     expect(output.content).toBe(derived.slice(0, 3000));
     expect(output).toMatchObject({ totalChars: 7774, nextOffset: 3000 });
     const modelOutput = tool.toModelOutput!({ output } as never) as { value: string };
+    expect(modelOutput.value).toContain("nextOffset: 3000; more saved text available");
     expect(modelOutput.value).not.toMatch(/[\uD800-\uDFFF]/u);
     expect(modelOutput.value).toContain("\uFFFD" + "b".repeat(2999));
   });

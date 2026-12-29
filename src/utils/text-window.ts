@@ -14,3 +14,10 @@ export function linkSafeEnd(text: string, start: number, limit: number): number 
   }
   return end;
 }
+
+/** For human-readable logs only. The original input remains unchanged. */
+export function shortenForDisplay(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const end = linkSafeEnd(text, 0, limit);
+  return text.slice(0, end) + ` [${text.length - end} chars omitted]`;
+}
