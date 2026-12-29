@@ -5,8 +5,10 @@ import * as walk from "acorn-walk";
 import { analyze } from "eslint-scope";
 import { tool } from "ai";
 import { z } from "zod";
+import { linkSafeEnd } from "../utils/text-window.js";
 import type { VariableStore } from "../utils/variable-store.js";
 import {
+  INSPECT_VARIABLE_DEFAULT_CHARS,
   RUN_CODE_DEFAULT_OUTPUT_CHARS,
   RUN_CODE_MAX_OUTPUT_CHARS,
   RUN_CODE_OUTPUT_BUFFER_CHARS,
@@ -116,6 +118,20 @@ export function createRunCodeTool(getStore: () => VariableStore | null) {
       const result = await runWorker(code, variables, maxOutputChars ?? RUN_CODE_DEFAULT_OUTPUT_CHARS);
       if (!result.ok) { failures++; return { ...result, availableVariables: names, attempt: failures, maxAttempts: 3 }; }
       failures = 0;
+      if (result.bufferedOutput !== undefined) {
+        const end = linkSafeEnd(result.bufferedOutput, 0, result.output.shownChars);
+        result.display = result.display.slice(0, end);
+        result.output.shownChars = end;
+        result.output.omittedChars = result.output.producedChars - end;
+        if (result.output.unbufferedChars > 0) {
+          // The worker retained only a prefix. Treat a URL touching its hard
+          // boundary as incomplete, and account for any withheld characters.
+          const keep = linkSafeEnd(result.bufferedOutput + "x", 0, result.output.bufferedChars);
+          result.bufferedOutput = result.bufferedOutput.slice(0, keep);
+          result.output.bufferedChars = keep;
+          result.output.unbufferedChars = result.output.producedChars - keep;
+        }
+      }
       const displayInfo: Record<string, unknown> = {
         display: result.display,
         truncated: result.truncated,
@@ -133,9 +149,9 @@ export function createRunCodeTool(getStore: () => VariableStore | null) {
           const name = (saved as { variable: string }).variable;
           const full = result.output.unbufferedChars === 0;
           displayInfo[full ? "fullOutputVariable" : "outputPrefixVariable"] = name;
-          displayInfo.nextWith = {
+          if (result.output.bufferedChars > result.output.shownChars) displayInfo.nextWith = {
             tool: "inspect_variable",
-            arguments: { name, offset: result.output.shownChars, maxChars: 4000 },
+            arguments: { name, offset: result.output.shownChars, maxChars: INSPECT_VARIABLE_DEFAULT_CHARS },
           };
         }
       }

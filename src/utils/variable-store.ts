@@ -3,8 +3,10 @@ import { type ZodType, z } from "zod";
 
 import {
   CAPTURE_THRESHOLD_CHARS,
+  INSPECT_VARIABLE_DEFAULT_CHARS,
   PREVIEW_MAX_CHARS,
 } from "../shared/limits.js";
+import { linkSafeEnd } from "./text-window.js";
 import { toWellFormedText } from "./unicode.js";
 
 /**
@@ -258,7 +260,7 @@ export class VariableStore {
         error: "result_too_large",
         sizeBytes,
         maxBytes: MAX_VARIABLE_BYTES,
-        preview: toWellFormedText(json.slice(0, PREVIEW_MAX_CHARS)),
+        preview: toWellFormedText(json.slice(0, linkSafeEnd(json, 0, PREVIEW_MAX_CHARS))),
         message: "Result exceeds the blackboard per-variable memory limit. No data was stored. Request a narrower or paginated result.",
       };
     }
@@ -276,7 +278,7 @@ export class VariableStore {
     const storedSizeBytes: number = Buffer.byteLength(JSON.stringify(normalized) ?? json, "utf8");
     if (storedSizeBytes > MAX_VARIABLE_BYTES) {
       return { error: "result_too_large", sizeBytes: storedSizeBytes, maxBytes: MAX_VARIABLE_BYTES,
-        preview: toWellFormedText(json.slice(0, PREVIEW_MAX_CHARS)),
+        preview: toWellFormedText(json.slice(0, linkSafeEnd(json, 0, PREVIEW_MAX_CHARS))),
         message: "Normalized result exceeds the blackboard per-variable memory limit. Request narrower data." };
     }
     const safeToolName = toolName.replace(/[^A-Za-z0-9_]/g, "_").replace(/^[0-9]/, "_$&");
@@ -631,7 +633,7 @@ function _extractMeta(result: Record<string, unknown>, payloadKey: string): Reco
     }
 
     const normalizedValue: ScalarMetaValue = typeof value === "string" && value.length > 300
-      ? `${toWellFormedText(value.slice(0, 300))}…`
+      ? `${toWellFormedText(value.slice(0, linkSafeEnd(value, 0, 299)))} …`
       : value;
 
     meta[key] = normalizedValue;
@@ -961,25 +963,26 @@ function _inferFieldSchema(values: unknown[], depth: number): unknown {
   return { type: "object", properties };
 }
 
-/**
- * Stub preview: arrays → first 1–2 items (bounded to PREVIEW_MAX_CHARS total);
- * objects/strings → truncated JSON ≤ PREVIEW_MAX_CHARS.
- */
-function _buildPreview(value: unknown, type: IVariableStub["type"]): unknown {
-  if (type === "array") {
-    const items: unknown[] = (value as unknown[]).slice(0, 2);
-    const serialized: string = JSON.stringify(items);
-    if (serialized.length <= PREVIEW_MAX_CHARS) {
-      return items;
-    }
-    // Items too large to fit as an array preview → fall back to a bounded string.
-    return toWellFormedText(serialized.slice(0, PREVIEW_MAX_CHARS));
-  }
+function previewEnd(text: string, limit: number): number {
+  const end = linkSafeEnd(text, 0, limit);
+  // Continue with the whole code point instead of showing two replacements.
+  return /[\uD800-\uDBFF]/.test(text.charAt(end - 1)) && /[\uDC00-\uDFFF]/.test(text.charAt(end)) ? end - 1 : end;
+}
 
-  const serialized: string = JSON.stringify(value);
-  return serialized.length <= PREVIEW_MAX_CHARS
-    ? serialized
-    : `${toWellFormedText(serialized.slice(0, PREVIEW_MAX_CHARS))}…`;
+// Show strings as text. JSON escaping belongs to the outer tool message.
+// Use the exact same boundary for the preview and the continuation offset.
+function _buildPreview(value: unknown): { preview: unknown; previewOnly: boolean; offset: number } {
+  if (typeof value === "string") {
+    const end = previewEnd(value, _visibleStringPrefixChars(value));
+    return { preview: toWellFormedText(value.slice(0, end)), previewOnly: end < value.length, offset: end };
+  }
+  const sample = Array.isArray(value) ? value.slice(0, 2) : value;
+  const text = JSON.stringify(sample);
+  if (text.length <= PREVIEW_MAX_CHARS) {
+    return { preview: Array.isArray(value) ? sample : text, previewOnly: Array.isArray(value) && value.length > 2, offset: 0 };
+  }
+  const end = previewEnd(text, PREVIEW_MAX_CHARS);
+  return { preview: toWellFormedText(text.slice(0, end)), previewOnly: true, offset: end };
 }
 
 /**
@@ -1017,23 +1020,19 @@ function _buildStub(
 ): IVariableStub {
   const type: IVariableStub["type"] = _inferValueType(value);
 
-  // Preview strings are JSON-escaped; their raw-character continuation offset
-  // must be calculated, not assumed equal to the preview character budget.
-  // Offset is measured in raw UTF-16 string characters.
-  const preview: unknown = _buildPreview(value, type);
-  const previewOnly: boolean = type === "array"
-    ? (value as unknown[]).length > 2 || typeof preview === "string"
-    : JSON.stringify(value).length > PREVIEW_MAX_CHARS;
-  const stringOffset: number = type === "string" && previewOnly
-    ? _visibleStringPrefixChars(value as string) : 0;
-
-  const searchCode: string = type === "string"
-    ? `const x = ${name}; print(x.slice(${stringOffset}, ${stringOffset + 900}))`
-    : type === "array"
-      ? `print(JSON.stringify(${name}.slice(0, 3)).slice(0, 2000))`
-      : type === "object"
-        ? `print(Object.keys(${name}))`
-        : `print(${name})`;
+  const { preview, previewOnly, offset } = _buildPreview(value);
+  let searchCode = "print(" + name + ")";
+  if (typeof value === "string") {
+    const start = previewOnly ? offset : 0;
+    const end = linkSafeEnd(value, start, 900);
+    // When the next link alone exceeds the sample, let run_code paginate it.
+    const range = end === start ? String(start) : start + ", " + end;
+    searchCode = "const x = " + name + "; print(x.slice(" + range + "))";
+  } else if (type === "array") {
+    searchCode = "print(" + name + ".slice(0, 3))";
+  } else if (type === "object") {
+    searchCode = "print(Object.keys(" + name + "))";
+  }
 
   const stub: IVariableStub = {
     variable: name,
@@ -1041,13 +1040,13 @@ function _buildStub(
     previewOnly,
     readNextWith: {
       tool: "inspect_variable",
-      arguments: { name, offset: stringOffset, maxChars: 4000 },
+      arguments: { name, offset: previewOnly ? offset : 0, maxChars: INSPECT_VARIABLE_DEFAULT_CHARS },
     },
     searchWith: { tool: "run_code", arguments: { code: searchCode } },
     type,
     sizeBytes,
     note: (previewOnly
-      ? `SAVED TO VARIABLE: ${name}. The complete result is already stored. Do not call the source tool again to obtain later characters; this preview is intentionally incomplete. Use readNextWith to inspect or searchWith to filter. `
+      ? `SAVED TO VARIABLE: ${name}. The preview is partial. Use readNextWith for the next part of this saved result or run_code to filter it. Copy complete links from the saved text. `
       : `SAVED TO VARIABLE: ${name}. The entire result is already visible in preview; you do NOT need to fetch or inspect it again. `) +
       `To pass the full value use {"type":"variable","name":"${name}"} only in supported inputs. ` +
       `This is not a shell variable; run_cmd cannot read it.`,

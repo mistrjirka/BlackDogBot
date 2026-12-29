@@ -885,7 +885,7 @@ describe("blackboard compaction lifecycle", () => {
 
 
 describe("VariableStore surrogate-safe display previews", () => {
-  it.each(["string", "array"] as const)("repairs a surrogate at a %s preview cut without changing stored data", (kind) => {
+  it.each(["string", "array"] as const)("defers a whole surrogate pair at a %s preview cut without losing characters", (kind) => {
     const store = new VariableStore();
     const prefixChars = PREVIEW_MAX_CHARS - (kind === "array" ? 3 : 2);
     const text = "a".repeat(prefixChars) + "\uD83C\uDF3F" + "z".repeat(CAPTURE_THRESHOLD_CHARS);
@@ -893,7 +893,11 @@ describe("VariableStore surrogate-safe display previews", () => {
     const stub = _asStub(store.maybeCapture("source", value, true));
     expect(typeof stub.preview).toBe("string");
     expect(stub.preview as string).not.toMatch(/[\uD800-\uDFFF]/u);
-    expect(stub.preview as string).toContain("\uFFFD");
+    const raw = typeof value === "string" ? value : JSON.stringify(value);
+    const offset = stub.readNextWith.arguments.offset;
+    expect(stub.preview as string).not.toContain("\uFFFD");
+    expect(raw.slice(offset)).toMatch(/^🌿/u);
+    expect((stub.preview as string) + raw.slice(offset)).toBe(raw);
     expect(store.get(stub.variable)).toEqual(value);
   });
 });

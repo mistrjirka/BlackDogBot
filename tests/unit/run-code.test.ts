@@ -111,6 +111,16 @@ describe("run_code: separate data-only blackboard processing", () => {
     expect(result.nextWith.arguments.offset).toBe(3000);
   });
 
+  it("does not save a partial URL at the print buffer limit", async () => {
+    const { store, execute } = createSetup();
+    const result = await execute('print("a".repeat(63990) + " https://news.example/long-path")') as {
+      outputPrefixVariable: string; output: Record<string, number>;
+    };
+    expect(store.get(result.outputPrefixVariable)).toBe("a".repeat(63990) + " ");
+    expect(result.output.bufferedChars).toBe(63991);
+    expect(result.output.unbufferedChars).toBe("https://news.example/long-path".length);
+  });
+
   it("preserves an explicit larger display when wrapped by the automatic blackboard capture", async () => {
     const { store } = createSetup();
     const wrapped = wrapToolSetWithVariables({ run_code: createRunCodeTool(() => store) } as ToolSet, () => store);

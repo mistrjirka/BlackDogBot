@@ -42,7 +42,7 @@ export function buildWebResearchRoutingInstruction(toolNames: readonly string[])
   if (close && open) instructions.push(`When finished, call ${close} for sessions you opened.`);
   instructions.push("Pages may return plain text or Markdown rather than HTML/DOM. HTTP 200 alone does not guarantee readable content. If a bot challenge persists, stop retrying that route and report any remaining gaps.");
   if (available.has("inspect_variable") && available.has("run_code")) {
-    instructions.push("For long results use inspect_variable or run_code on the saved text instead of retrieving it again.");
+    instructions.push("Use inspect_variable or run_code to search saved text first. Extract entire records or lines to keep URLs intact. A saved result covers only the requested part of a page.");
   }
   if (available.has("run_cmd")) instructions.push("Use run_cmd with curl or wget only as a last resort.");
   return instructions.join("\n");

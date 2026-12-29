@@ -6,6 +6,7 @@ import {
   formatCharLimit,
 } from "../shared/limits.js";
 import { VariableStore } from "../utils/variable-store.js";
+import { linkSafeEnd } from "../utils/text-window.js";
 import { toWellFormedText } from "../utils/unicode.js";
 
 const inspectVariableInputSchema = z.object({
@@ -24,6 +25,7 @@ const inspectVariableInputSchema = z.object({
 
 type InspectResult =
   | { name: string; offset: number; totalChars: number; nextOffset: number | null; content: string; sourceUrl?: string }
+  | { error: "link_exceeds_page"; offset: number; message: string }
   | { error: "unknown_variable" | "no_active_store"; available: string[] }
   | { variables: ReturnType<VariableStore["inventory"]>; count: number };
 
@@ -47,7 +49,15 @@ export function createInspectVariableTool(getStore: () => VariableStore | null) 
       const value = store.get(name);
       const text: string = typeof value === "string" ? value : JSON.stringify(value);
       const safeOffset: number = Math.min(Math.max(0, offset), text.length);
-      const end = Math.min(safeOffset + maxChars, text.length);
+      const end = linkSafeEnd(text, safeOffset, maxChars);
+      if (end === safeOffset && end < text.length) {
+        return {
+          error: "link_exceeds_page", offset: safeOffset,
+          message: maxChars < INSPECT_VARIABLE_MAX_CHARS
+            ? "The link starts here. Retry at the same offset with maxChars=" + INSPECT_VARIABLE_MAX_CHARS + "."
+            : "This link exceeds the inspection limit. Use run_code to process the saved value.",
+        };
+      }
       return {
         name,
         offset: safeOffset,
