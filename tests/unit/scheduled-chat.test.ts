@@ -307,7 +307,8 @@ describe("Scheduled task chat", () => {
     const watcher = { ...task, lastRunAt, lastRunStatus: "success" as const };
     const first = new ScheduledRun(watcher, "check", 5000, true);
     try {
-      expect(first.instruction).toContain(JSON.stringify({ lastSuccessfulRunAt: lastRunAt }));
+      expect(first.instruction).toContain("Last successful check: " + lastRunAt);
+      expect(first.instruction).not.toContain("lastDeliveredRun");
       expect(first.history.deliveries().delivered).toEqual([]);
       expect(first.history.context(0, true, lastRunAt)).toBe("");
     } finally { first.history.close(); }
@@ -475,9 +476,12 @@ describe("Scheduled task chat", () => {
         if (delivery === "on_match") {
           const examples = prompt.split("\n").filter(line => line.startsWith('{"notify"')).map(line => JSON.parse(line));
           expect(examples).toHaveLength(2);
-          expect(examples[0].message).not.toContain("€8");
+          expect(examples[0]).toMatchObject({ notify: false, message: "" });
           expect(examples[0].summary).toContain("€8");
-          expect(examples[1]).toMatchObject({ notify: false, message: "" });
+          expect(examples[1].notify).toBe(true);
+          expect(examples[1].message).toContain("entrance");
+          expect(examples[1].message).not.toContain("€8");
+          expect(examples[1].summary).toContain("€8");
         }
       } finally { run.history.close(); }
     }

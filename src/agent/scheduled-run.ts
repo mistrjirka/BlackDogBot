@@ -103,7 +103,7 @@ export class ScheduledRun {
     return {
       finish_task: tool({
         description: "Call alone. Correct any error and stop on finished=true. " + (this.changesOnly
-          ? "Write only significant changes in message. Keep background and scan details out. A search snippet is unverified. If nothing qualifies, notify=false."
+          ? "For each fact, ask what changed since the last check. Send only those changes, even when the source mixes new and ongoing events. Omit unchanged background entirely. Keep it in summary. If nothing qualifies, notify=false."
           : "Follow this task's delivery policy. Only message goes to the user."),
         inputSchema: finishSchema,
         execute: async (value) => {
@@ -175,19 +175,20 @@ export class ScheduledRun {
 }
 
 // Show the tool arguments, never a fixed layout for the Markdown itself.
-const changeExample = `Write only the new development in the message. Keep the current facts in the private summary, even on a silent check.
-Example for a change alert only. Previously sent: museum admission costs €8. Today admission still costs €8 and the west entrance has closed. The museum directs visitors to the east entrance.
-{"notify":true,"message":"**West entrance closed.** Use the [east entrance](https://museum.example/access).","summary":"West entrance closed, east open. Admission €8."}
-If the next check repeats both facts:
-{"notify":false,"message":"","summary":"West entrance closed, east open. Admission €8."}
-Adapt to the job. The example is not source data.`;
+const changeExample = `For a change alert, compare each fact separately. Write the message from the new facts only. Put ongoing conditions in the private summary, even on a silent check.
+Example. The last check was at 12:00. Earlier messages are unavailable. A fresh article says admission rose to €8 at 10:00. The price change predates the check.
+{"notify":false,"message":"","summary":"Admission €8 since 10:00. Checked through 13:00."}
+The next report lists the same €8 price and a new closure of the west entrance at 13:30. Only the closure belongs in the message.
+{"notify":true,"message":"**West entrance closed.** Use the [east entrance](https://museum.example/access).","summary":"West entrance closed at 13:30, east open. Admission €8. Checked through 14:00."}
+A later report repeats both facts. Finish silently and keep the facts in the checkpoint.
+The example is illustrative. Follow the actual task.`;
 
 export function scheduledPrompt(base: string, task: IScheduledTask, run: ScheduledRun): string {
   const policy = run.delivery === "silent" ? "Notifications are disabled. Always finish silently."
     : run.delivery === "every_run" ? "Deliver the requested report each run with notify=true, including unchanged results when requested."
     : "Notify only when the task's alert condition is met. Otherwise finish silently.";
   const novelty = run.changesOnly
-    ? "Decide what changed from fresh evidence. Without a checkpoint, follow the task’s time window and initial conditions. If lastSuccessfulRunAt is available, look for developments since that time. Verify when each event happened. Compare candidate events with the checkpoint and look up actual alerts with get_run_history (deliveredOnly=true) when needed. A new article about an old event alone does not qualify. A later outcome or a real recurrence can qualify. Omit recaps, internal run numbers and routine access issues. Label snippet-only claims as unverified. If nothing qualifies, finish silently."
+    ? "Compare events with the private checkpoint. A missing delivery or a new article alone does not make an event new. A later outcome or a real recurrence can qualify. Check dates. For candidate updates use get_run_history with deliveredOnly=true if you need to verify what was sent. Omit recaps, run numbers and routine access issues. Label snippet-only claims as unverified. If nothing qualifies, finish silently."
     : "";
   const aliases = task.tools.some(name => name === "send_message" || name === "get_previous_message")
     ? "Older instructions to send a message refer to finish_task. Read past deliveries with get_run_history."

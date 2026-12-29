@@ -208,7 +208,12 @@ export class TaskHistory {
       records[name] = value;
       if (!fits()) delete records[name];
     };
-    if (!previous && !gap && !pending.length && lastSuccess) add("lastSuccessfulRunAt", lastSuccess);
+    if (!previous && !gap && !pending.length && lastSuccess) {
+      add("privateCheckpoint", {
+        notes: "Last successful check: " + lastSuccess + ". Earlier records are unavailable. " +
+          "Alert only on changes after this time. Treat earlier events as background, even if the delivery list is empty.",
+      });
+    }
     if (latest !== undefined) add("lastDeliveredRun", latest);
     if (previous) add("lastCheck", {
       runId: previous.id, delivery: previous.delivery,
