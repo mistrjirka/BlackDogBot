@@ -1,3 +1,4 @@
+import { DuplicateLoopHandler, EDuplicateLoopAction, type ReviewState } from "./duplicate-loop-handler.js";
 import { webRun } from "../web/events.js";
 import { LlmRequestTimeoutError, LlmIncompleteResponseError } from "../utils/llm-fetch.js";
 import { sleepAsync } from "../utils/sleep.js";
@@ -15,12 +16,7 @@ import { ConfigService } from "../services/config.service.js";
 import { AiProviderService } from "../services/ai-provider.service.js";
 import { DEFAULT_AGENT_MAX_STEPS, HARD_GATE_THRESHOLD_PERCENTAGE } from "../shared/constants.js";
 import {
-  DUPLICATE_ADVICE_PREFIX,
-  returnedToBlockedCommand,
-  recurringBlockedCommand,
-  repeatedResult,
-  resultAdvicePrefix,
-  withLoopAdvice,
+  recoverCycle,
   getDuplicateToolCallLoopInfo,
   type IDuplicateToolCallLoopInfo,
 } from "../utils/prepare-step.js";
@@ -146,17 +142,7 @@ export class DuplicateToolLoopHardStopError extends Error {
   }
 }
 
-/**
- * Result of a duplicate tool call loop escalation callback.
- */
-export enum EDuplicateLoopAction {
-  /** Force the model to call the think tool to break the loop. */
-  ForceThink = "force_think",
-  /** Allow normal tool execution to continue. */
-  Continue = "continue",
-  /** Throw a hard-stop error to terminate the run. */
-  HardStop = "hard_stop",
-}
+export { EDuplicateLoopAction };
 
 /**
  * Callback invoked when a duplicate tool call loop is detected.
@@ -586,6 +572,11 @@ export abstract class BaseAgentBase {
     const effectiveDuplicateCallback: OnDuplicateToolLoopCallback | null =
       onDuplicateToolLoop ?? this._onDuplicateToolLoop;
 
+    // Agents without a chat session keep the review budget local to this run.
+    const handler = new DuplicateLoopHandler();
+    const localReview: ReviewState = {
+      activeSignature: null, adviserAttemptsRemaining: DuplicateLoopHandler.MAX_ATTEMPTS,
+    };
     const self = this; // Capture this for use in callbacks
     const maxSteps: number = this._maxSteps;
     const compactionTokenThreshold: number = this._compactionTokenThreshold;
@@ -667,7 +658,7 @@ export abstract class BaseAgentBase {
         const useExtraTools: boolean = activeExtraTools !== null && extraToolNames.length > 0;
 
         // Compute the active tool name list for this step
-        let activeToolNames: (keyof typeof allTools)[] = useExtraTools
+        const activeToolNames: (keyof typeof allTools)[] = useExtraTools
           ? (Object.keys(allTools) as (keyof typeof allTools)[])
           : (baseToolNames as (keyof typeof allTools)[]);
 
@@ -693,48 +684,23 @@ export abstract class BaseAgentBase {
           }
         }
 
-        // A prepareStep override reaches the next inference in this same SDK
-        // run. Await the adviser here instead of waiting for a future retry.
-        if (returnedToBlockedCommand(messages)) {
-          logger.warn("Command repeated after recovery advice, requesting a final answer", { stepNumber });
-          return {
-            activeTools: [],
-            toolChoice: "none" as const,
-            messages: withLoopAdvice(messages, "The same command was requested again after intervention. Tools are now disabled. Answer the current task from verified results only. State what is still unknown. Do not claim unperformed work."),
-          };
-        }
         const loopInfo = getDuplicateToolCallLoopInfo(stepNumber, messages);
-        const repeated = repeatedResult(messages);
-        if (recurringBlockedCommand(messages)) {
-          logger.warn("Blocked retry of a recurring command", { stepNumber });
-          messages = withLoopAdvice(messages, DUPLICATE_ADVICE_PREFIX +
-            "This command already succeeded twice. Do not retry it. Use the existing results and check a different source or explain what remains unknown.");
-        } else if (repeated) {
-          logger.warn("Repeated successful tool result", { stepNumber, ...repeated });
-          // One step away from the offending tool. A fourth equivalent result
-          // closes the turn, even if the agent alternates between two tools.
-          activeToolNames = activeToolNames.filter(name => name !== repeated.toolName);
-          const finish = repeated.advised || repeated.count >= 4 || activeToolNames.length === 0;
-          const instruction = finish
-            ? "Answer using verified results. State what remains unknown."
-            : "Use the existing result. Do not retry the same query. Check a different source or answer with what is known.";
-          messages = withLoopAdvice(messages, resultAdvicePrefix(repeated.toolName) +
-            `${repeated.count} times in the last eight calls. ${instruction}`);
-          if (finish) return { messages, activeTools: [], toolChoice: "none" as const };
-        } else if (loopInfo.isLoopDetected) {
+        let recovered = false;
+        if (stepNumber === 0 && !effectiveDuplicateCallback) {
+          handler.reset(localReview);
+        }
+        if (loopInfo.isLoopDetected) {
           const action = effectiveDuplicateCallback
             ? await effectiveDuplicateCallback(loopInfo, stepNumber, messages)
-            : EDuplicateLoopAction.ForceThink;
+            : await handler.handleAsync(loopInfo, stepNumber, messages, localReview, abortSignal ?? undefined);
           abortSignal?.throwIfAborted();
-          if (action === EDuplicateLoopAction.HardStop) {
-            throw new DuplicateToolLoopHardStopError(loopInfo);
-          }
-          if (action === EDuplicateLoopAction.ForceThink) {
-            return { activeTools: ["think"] };
-          }
+          if (action === EDuplicateLoopAction.HardStop) throw new DuplicateToolLoopHardStopError(loopInfo);
           if (typeof action === "object") {
-            logger.info("Applying duplicate-loop advice to current step", { stepNumber, duplicateCount: loopInfo.duplicateCount });
-            messages = withLoopAdvice(messages, DUPLICATE_ADVICE_PREFIX + action.recommendation);
+            messages = recoverCycle(messages, loopInfo, action.recommendation);
+            recovered = true;
+            self._messagesSink?.([...messages]);
+            logger.info("Recovered repetitive tool cycle", { stepNumber, period: loopInfo.period,
+              folded: loopInfo.redundant?.length });
           }
         }
 
@@ -956,7 +922,7 @@ export abstract class BaseAgentBase {
           };
         }
 
-        const recovery = repeated || loopInfo.isLoopDetected ? { messages } : {};
+        const recovery = recovered ? { messages } : {};
         const effectiveInstructions = instructions;
 
         // When extra tools are active, inject the creation mode guide into the instructions

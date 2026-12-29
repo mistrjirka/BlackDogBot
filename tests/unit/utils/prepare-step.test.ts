@@ -1,249 +1,81 @@
 import { describe, expect, it } from "vitest";
 import type { ModelMessage } from "ai";
+import { getDuplicateToolCallLoopInfo as detect, recoverCycle } from "../../../src/utils/prepare-step.js";
 
-import {
-  getDuplicateToolCallLoopInfo,
-} from "../../../src/utils/prepare-step.js";
-
-//#region Helpers
-
-function _assistantToolCallMessage(
-  toolName: string,
-  args: Record<string, unknown> = {},
-  useInputField: boolean = false,
-): ModelMessage {
-  const toolCallPart: Record<string, unknown> = {
-    type: "tool-call",
-    toolName,
-    toolCallId: `call_${toolName}`,
-  };
-
-  if (useInputField) {
-    toolCallPart.input = args;
-  } else {
-    toolCallPart.args = args;
-  }
-
-  return {
-    role: "assistant",
-    content: [toolCallPart],
-  } as unknown as ModelMessage;
+const user: ModelMessage = { role: "user", content: "Check progress" };
+function pair(id: string, name = "lookup", value = "pending", input: unknown = {}): ModelMessage[] {
+  return [
+    { role: "assistant", content: [{ type: "tool-call", toolName: name, toolCallId: id, input }] },
+    { role: "tool", content: [{ type: "tool-result", toolName: name, toolCallId: id,
+      output: { type: "json", value: { result: value, durationMs: Number(id) } } }] },
+  ];
 }
-
-function _assistantTextMessage(text: string): ModelMessage {
-  return {
-    role: "assistant",
-    content: [{ type: "text", text }] as unknown as ModelMessage["content"],
-  } as unknown as ModelMessage;
-}
-
-//#endregion Helpers
-
-describe("prepare-step duplicate tool-call detection", () => {
-  it("should not detect duplicate loop before threshold of 3 identical steps", () => {
-    const messages: ModelMessage[] = [
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 1, title: "A" }],
-      }),
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 1, title: "A" }],
-      }),
-    ];
-
-    expect(getDuplicateToolCallLoopInfo(1, messages).isLoopDetected).toBe(false);
+const repeat = (names: string[]) => [user, ...names.flatMap((name, i) => pair(String(i), name))];
+describe("progress review candidates", () => {
+  it("requires completed calls from this turn", () => {
+    const two = repeat(["a", "a"]);
+    for (const suffix of [[], [user, ...pair("3", "a")], [pair("3", "a")[0]],
+      [pair("3", "a")[0], pair("4", "a")[1]], [pair("3", "b")[0], pair("3", "a")[1]]]) {
+      expect(detect(3, [...two, ...suffix]).isLoopDetected).toBe(false);
+    }
+    expect(detect(0, repeat(["a","a","a"])).isLoopDetected).toBe(false);
   });
 
-  it("should detect duplicate loop after 3 consecutive identical tool-call steps", () => {
-    const messages: ModelMessage[] = [
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 1, title: "A" }],
-      }),
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 1, title: "A" }],
-      }),
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 1, title: "A" }],
-      }),
-    ];
+  it.each(["list_files", "wait_for_cmd", "get_status", "run_cmd", "any_plugin"])(
+    "can ask for review of %s without deciding the verdict", name => {
+      const m = repeat([name, name, name]);
+      expect(detect(3, m)).toMatchObject({ isLoopDetected: true, duplicateCount: 3, period: 1 });
+    });
 
-    expect(getDuplicateToolCallLoopInfo(2, messages).isLoopDetected).toBe(true);
+  it("compares nested arguments independently of property order", () => {
+    const two = [user,...pair("1","a","ok",{q:{a:1,b:2}}), ...pair("2","a","ok",{q:{b:2,a:1}})];
+    expect(detect(3, [...two, ...pair("3","a","ok",{q:{a:1,b:2}})]).isLoopDetected).toBe(true);
+    expect(detect(3, [...two, ...pair("3","a","ok",{q:{a:1,b:3}})]).isLoopDetected).toBe(false);
   });
 
-  it("should not detect duplicate loop when nested args differ", () => {
-    const messages: ModelMessage[] = [
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 1, title: "A" }],
-      }),
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 2, title: "B" }],
-      }),
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 3, title: "C" }],
-      }),
-    ];
-
-    expect(getDuplicateToolCallLoopInfo(2, messages).isLoopDetected).toBe(false);
+  it.each([2,3,4])("detects a cycle of length %i and retains its latest results", period => {
+    const names = ["a","b","c","d"].slice(0,period);
+    const m = repeat([...names,...names]);
+    const loop = detect(period*2, m);
+    expect(loop.period).toBe(period);
+    const rotated = repeat([...names.slice(1), ...names, names[0]]);
+    expect(detect(period*2, rotated).canonicalSignature).toBe(loop.canonicalSignature);
+    const compact = recoverCycle(m,loop,"change approach");
+    expect(compact[0]).toBe(user);
+    expect(compact[1].content).toContain("change approach");
+    expect(compact.slice(2)).toEqual(m.slice(-period*2));
+    expect(detect(period*2, compact).isLoopDetected).toBe(false);
   });
 
-  it("should detect duplicate loop when nested args are semantically identical with different key order", () => {
-    const messages: ModelMessage[] = [
-      _assistantToolCallMessage("write_table_items", {
-        tableName: "items",
-        data: [{ title: "A", id: 1 }],
-        databaseName: "db",
-      }),
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 1, title: "A" }],
-      }),
-      _assistantToolCallMessage("write_table_items", {
-        data: [{ title: "A", id: 1 }],
-        databaseName: "db",
-        tableName: "items",
-      }),
-    ];
-
-    expect(getDuplicateToolCallLoopInfo(2, messages).isLoopDetected).toBe(true);
+  it("keeps all changed observations including small numeric changes", () => {
+    const m = [user, ...[1,2,3].flatMap(n => pair(String(n), "lookup", "job progress ".repeat(20)+n))];
+    const loop = detect(3,m);
+    expect(loop.isLoopDetected).toBe(true);
+    expect(loop.redundant).toEqual([]);
+    expect(recoverCycle(m,loop,"verify").filter(x=>x.role==="tool")).toEqual(m.filter(x=>x.role==="tool"));
   });
 
-  it("should not detect duplicate loop when assistant messages are not consecutive", () => {
-    const messages: ModelMessage[] = [
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 1 }],
-      }),
-      _assistantTextMessage("I will do something else now."),
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 1 }],
-      }),
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 1 }],
-      }),
-    ];
-
-    expect(getDuplicateToolCallLoopInfo(3, messages).isLoopDetected).toBe(false);
+  it("does not collapse a turn containing assistant text", () => {
+    const m = repeat(["a","a","a"]);
+    const first = m[1];
+    if (first.role === "assistant" && Array.isArray(first.content)) first.content.unshift({type:"text",text:"Evidence"});
+    expect(recoverCycle(m, detect(3,m), "other")).toContain(first);
   });
 
-  it("should not detect duplicate loop if most recent assistant step is think", () => {
-    const messages: ModelMessage[] = [
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 1 }],
-      }),
-      _assistantToolCallMessage("write_table_items", {
-        databaseName: "db",
-        tableName: "items",
-        data: [{ id: 1 }],
-      }),
-      _assistantToolCallMessage("think", { thought: "Break loop" }),
-    ];
-
-    expect(getDuplicateToolCallLoopInfo(2, messages).isLoopDetected).toBe(false);
+  it("keeps parallel call-result pairs together regardless of order", () => {
+    const m: ModelMessage[] = [user];
+    for (const i of [1,2,3]) {
+      const tasks = i === 2 ? ["get_x","write"] : ["write","get_x"];
+      m.push({role:"assistant",content:tasks.map(toolName=>({type:"tool-call",toolName,toolCallId:toolName+i,input:{}}))},
+        {role:"tool",content:tasks.reverse().map(toolName=>({type:"tool-result",toolName,toolCallId:toolName+i,output:{type:"text",value:toolName}}))});
+    }
+    const loop = detect(3,m);
+    expect(loop.isLoopDetected).toBe(true);
+    expect(recoverCycle(m,loop,"other").slice(2)).toEqual(m.slice(-2));
   });
 
-  it("should not detect duplicate loop for repeated idempotent get_* polls", () => {
-    const messages: ModelMessage[] = [
-      _assistantToolCallMessage("get_cmd_status", { handleId: "cmd-1" }),
-      _assistantToolCallMessage("get_cmd_status", { handleId: "cmd-1" }),
-      _assistantToolCallMessage("get_cmd_status", { handleId: "cmd-1" }),
-    ];
-
-    expect(getDuplicateToolCallLoopInfo(2, messages).isLoopDetected).toBe(false);
-  });
-
-  it("should not detect duplicate loop for repeated wait_for_cmd calls", () => {
-    const messages: ModelMessage[] = [
-      _assistantToolCallMessage("wait_for_cmd", { handleId: "cmd-1", timeoutMs: 5000 }),
-      _assistantToolCallMessage("wait_for_cmd", { handleId: "cmd-1", timeoutMs: 5000 }),
-      _assistantToolCallMessage("wait_for_cmd", { handleId: "cmd-1", timeoutMs: 5000 }),
-    ];
-
-    expect(getDuplicateToolCallLoopInfo(2, messages).isLoopDetected).toBe(false);
-  });
-
-  it("should not detect duplicate loop for repeated list_* calls", () => {
-    const messages: ModelMessage[] = [
-      _assistantToolCallMessage("list_tables", {}),
-      _assistantToolCallMessage("list_tables", {}),
-      _assistantToolCallMessage("list_tables", {}),
-    ];
-
-    expect(getDuplicateToolCallLoopInfo(2, messages).isLoopDetected).toBe(false);
-  });
-
-  it("should still detect duplicate loop when an exempt poll is mixed with a mutating call", () => {
-    const messages: ModelMessage[] = [
-      {
-        role: "assistant",
-        content: [
-          { type: "tool-call", toolName: "get_cmd_status", toolCallId: "call_1", args: { handleId: "cmd-1" } },
-          { type: "tool-call", toolName: "write_table_items", toolCallId: "call_2", args: { tableName: "items", data: [{ id: 1 }] } },
-        ],
-      } as unknown as ModelMessage,
-      {
-        role: "assistant",
-        content: [
-          { type: "tool-call", toolName: "write_table_items", toolCallId: "call_2", args: { tableName: "items", data: [{ id: 1 }] } },
-          { type: "tool-call", toolName: "get_cmd_status", toolCallId: "call_1", args: { handleId: "cmd-1" } },
-        ],
-      } as unknown as ModelMessage,
-      {
-        role: "assistant",
-        content: [
-          { type: "tool-call", toolName: "get_cmd_status", toolCallId: "call_1", args: { handleId: "cmd-1" } },
-          { type: "tool-call", toolName: "write_table_items", toolCallId: "call_2", args: { tableName: "items", data: [{ id: 1 }] } },
-        ],
-      } as unknown as ModelMessage,
-    ];
-
-    expect(getDuplicateToolCallLoopInfo(2, messages).isLoopDetected).toBe(true);
-  });
-
-  it("should return loop info with signature and duplicate summary", () => {
-    const messages: ModelMessage[] = [
-      _assistantToolCallMessage("edit_interval", {
-        taskId: "t-1",
-        schedule: { type: "cron", expression: "0 * * * *" },
-      }),
-      _assistantToolCallMessage("edit_interval", {
-        schedule: { expression: "0 * * * *", type: "cron" },
-        taskId: "t-1",
-      }),
-      _assistantToolCallMessage("edit_interval", {
-        taskId: "t-1",
-        schedule: { type: "cron", expression: "0 * * * *" },
-      }),
-    ];
-
-    const loopInfo = getDuplicateToolCallLoopInfo(2, messages);
-
-    expect(loopInfo.isLoopDetected).toBe(true);
-    expect(loopInfo.canonicalSignature.length).toBeGreaterThan(0);
-    expect(loopInfo.duplicateCount).toBe(3);
-    expect(loopInfo.summaryString).toContain("3x(");
-    expect(loopInfo.summaryString).toContain("edit_interval");
+  it("allows unrelated work, edits and verification before a repeat", () => {
+    expect(detect(5,repeat(["read","edit","read","restart","read"])).isLoopDetected).toBe(false);
+    expect(detect(3,[user,...pair("1"),...pair("2"),...pair("3","lookup","ready")]).isLoopDetected).toBe(false);
   });
 });

@@ -1,5 +1,4 @@
 import os from "node:os";
-import { BLOCKED_COMMAND_ERROR, isRepeatedCommand } from "../utils/prepare-step.js";
 import { tool } from "ai";
 import { runCmdToolInputSchema, runCmdToolOutputSchema } from "../shared/schemas/tool-schemas.js";
 import { LoggerService } from "../services/logger.service.js";
@@ -22,13 +21,8 @@ function looksLikeInputPrompt(output: string): boolean {
 export const runCmdTool = tool({
   description: "Execute a shell command in a real PTY terminal. Files persist across commands; running processes stay reachable via handleId until completion or bot restart. PTY merges command stdout/stderr into stdout, with wrapper errors in stderr. Use foreground for short commands, background for interactive or long-running commands; use run_cmd_input to send subsequent text or raw keys. Execution timeout includes time spent thinking between calls. Use timeout=0 and stop_cmd for input/stop-controlled sessions. Commands cannot access BlackDogBot's per-run blackboard variables.",
   inputSchema: runCmdToolInputSchema,
-  execute: async (input: IRunCmdInput, options): Promise<IRunCmdOutput> => {
+  execute: async (input: IRunCmdInput): Promise<IRunCmdOutput> => {
     const { command, cwd, timeout, mode } = input;
-    if (isRepeatedCommand(input, options?.messages ?? [])) {
-      const error = BLOCKED_COMMAND_ERROR;
-      return { stdout: "", stderr: error, exitCode: null, status: "failed", handleId: null,
-        timedOut: false, durationMs: 0, signal: null, error };
-    }
     const logger = LoggerService.getInstance();
     const service = CommandProcessService.getInstance();
     const resolvedCwd = cwd.startsWith("~") ? cwd.replace("~", os.homedir()) : cwd || getBaseDir();

@@ -319,7 +319,7 @@ describe("MainAgent unit", () => {
     expect(slice[slice.length - 1]).toMatchObject({ role: "tool" });
   });
 
-  it("should give in-step guidance on first duplicate detection", async () => {
+  it("continues without a review when the task is missing", async () => {
     await initializeServicesAsync();
 
     const mainAgent: MainAgent = MainAgent.getInstance();
@@ -340,10 +340,10 @@ describe("MainAgent unit", () => {
 
     const action = await callback(loopInfo, 2, []);
 
-    expect(action).toMatchObject({ recommendation: expect.stringContaining("Do not repeat") });
+    expect(action).toBe(EDuplicateLoopAction.Continue);
   });
 
-  it("should hard stop when adviser attempts are exhausted", async () => {
+  it("does not hard stop on a budget counter alone", async () => {
     await initializeServicesAsync();
 
     const mainAgent: MainAgent = MainAgent.getInstance();
@@ -372,7 +372,7 @@ describe("MainAgent unit", () => {
 
     const action = await callback(loopInfo, 3, []);
 
-    expect(action).toBe(EDuplicateLoopAction.HardStop);
+    expect(action).toBe(EDuplicateLoopAction.Continue);
   });
 
   it("should return duplicate hard-stop message when loop hard stop error is thrown", async () => {
