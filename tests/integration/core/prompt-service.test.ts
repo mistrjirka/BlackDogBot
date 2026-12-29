@@ -217,9 +217,11 @@ describe("PromptService", () => {
 
     expect(content).toContain("search_timed");
     expect(content).toContain("schedule_create");
+    expect(content).toContain('skillName="scheduled-tasks"');
+    expect(content).toContain("requireAnyResultFrom");
     expect(content).toContain("Each scheduled task has its own persistent chat");
     expect(content).toContain("save a summary even when silent");
-    expect(content).toContain("notifyUser=false");
+    expect(content).toContain("on_match");
     expect(content).toContain("get_timed");
     expect(content).toContain("edit_instructions");
   });

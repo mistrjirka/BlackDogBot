@@ -69,6 +69,7 @@ export const addOnceTool = tool({
     day,
     hour,
     minute,
+    timezone,
     notifyUser,
     requireAnyResultFrom,
     messageDedupEnabled,
@@ -82,6 +83,7 @@ export const addOnceTool = tool({
     day: number;
     hour: number;
     minute: number;
+    timezone?: string;
     notifyUser: boolean;
     requireAnyResultFrom?: string[];
     messageDedupEnabled?: boolean;
@@ -98,24 +100,26 @@ export const addOnceTool = tool({
         };
       }
 
+      const configuredTimezone: string = timezone ?? ConfigService.getInstance().getConfig().scheduler.timezone ?? "UTC";
+      const scheduleTimezone: string = resolveTimezone(configuredTimezone);
+
+      const builtSchedule: Schedule = _buildSchedule({ year, month, day, hour, minute }, scheduleTimezone);
+
       logger.debug(`[${TOOL_NAME}] Verifying instructions for: ${name}`);
 
       const verificationResult = await verifyCronInstructionsAsync({
         instructions,
         tools,
         taskType: "once",
+        schedule: builtSchedule,
+        notifyUser,
       });
 
       if (!verificationResult.isClear) {
-        const errorMsg = `REJECTED. ${verificationResult.missingContext} → Solution: Embed the missing information directly into the \`instructions\` parameter. Scheduled agents have no access to external files unless you add explicit \`read_file\` steps.`;
+        const errorMsg = `REJECTED. ${verificationResult.missingContext} Revise the draft or its permitted tools before retrying.`;
         logger.warn(`[${TOOL_NAME}] Task rejected: ${errorMsg}`);
         return { taskId: "", success: false, error: errorMsg };
       }
-
-      const configuredTimezone: string = ConfigService.getInstance().getConfig().scheduler.timezone ?? "UTC";
-      const scheduleTimezone: string = resolveTimezone(configuredTimezone);
-
-      const builtSchedule: Schedule = _buildSchedule({ year, month, day, hour, minute }, scheduleTimezone);
 
       const task: IScheduledTask = buildTaskRecord({
         name,
@@ -133,7 +137,7 @@ export const addOnceTool = tool({
 
       const formattedTime: string = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")} ${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 
-      const displaySummary = `Created one-time task "${name}" (ID: ${taskId})\nSchedule: ${formattedTime}\nTools: [${tools.join(", ")}]`;
+      const displaySummary = `Created one-time task "${name}" (ID: ${taskId})\nSchedule: ${formattedTime} (${scheduleTimezone})\nTools: [${tools.join(", ")}]`;
 
       return { taskId, success: true, displaySummary };
     } catch (error: unknown) {

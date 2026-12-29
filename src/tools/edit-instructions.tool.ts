@@ -1,13 +1,13 @@
 import { tool } from "ai";
 import { editInstructionsToolInputSchema, TOOL_PREREQUISITES } from "../shared/schemas/tool-schemas.js";
 import { createToolWithPrerequisites, type ToolExecuteContext } from "../utils/tool-factory.js";
+import { deliveryFor, deliverySettings } from "../utils/scheduled-policy.js";
 import { filterInvalidTools, getAvailableCronToolNames } from "../utils/cron-tool-validation.js";
 import { SchedulerService } from "../services/scheduler.service.js";
 import { ConfigService } from "../services/config.service.js";
 import { LoggerService } from "../services/logger.service.js";
 import { extractErrorMessage } from "../utils/error.js";
 import { formatScheduledTask } from "../utils/cron-format.js";
-import { buildPerTableToolsAsync, buildUpdateTableToolsAsync } from "../utils/per-table-tools.js";
 import type { IScheduledTask } from "../shared/types/index.js";
 import { verifyCronInstructionsAsync } from "./cron-task-helper.js";
 
@@ -98,17 +98,7 @@ const executeEditInstructions = async (
 
     logger.debug(`[${TOOL_NAME}] Re-verifying instructions for task: ${taskId}`);
 
-    const toolsToVerify: string[] = tools ?? existingTask.tools;
-
-    const [writeResult, updateResult] = await Promise.all([
-      buildPerTableToolsAsync(),
-      buildUpdateTableToolsAsync(),
-    ]);
-    const allDynamicTableTools: string[] = [
-      ...Object.keys(writeResult.tools),
-      ...Object.keys(updateResult.tools),
-    ];
-    const expandedToolsToVerify: string[] = [...new Set([...toolsToVerify, ...allDynamicTableTools])];
+    const toolsToVerify = tools ? deliverySettings(deliveryFor(existingTask), tools).tools : existingTask.tools;
 
     const lowerInstructions: string = normalizedInstructions.toLowerCase();
     const mentionsRunCmd: boolean = lowerInstructions.includes("run_cmd");
@@ -127,10 +117,11 @@ const executeEditInstructions = async (
 
     const verificationResult = await verifyCronInstructionsAsync({
       instructions: normalizedInstructions,
-      tools: expandedToolsToVerify,
+      tools: toolsToVerify,
       taskType: "edit",
+      schedule: existingTask.schedule,
+      notifyUser: existingTask.notifyUser,
       existingTask,
-      proposedTools: toolsToVerify,
       intention: normalizedIntention,
     });
 
@@ -154,7 +145,7 @@ const executeEditInstructions = async (
       instructions: normalizedInstructions,
     };
     if (tools !== undefined) {
-      updatePatch.tools = tools;
+      updatePatch.tools = toolsToVerify;
     }
 
     const updatedTask: IScheduledTask | undefined = await scheduler.updateTaskAsync(taskId, updatePatch);

@@ -92,20 +92,6 @@ export const addIntervalTool = tool({
         };
       }
 
-      logger.debug(`[${TOOL_NAME}] Verifying instructions for: ${name}`);
-
-      const verificationResult = await verifyCronInstructionsAsync({
-        instructions,
-        tools,
-        taskType: "interval",
-      });
-
-      if (!verificationResult.isClear) {
-        const errorMsg = `REJECTED. ${verificationResult.missingContext} → Solution: Embed the missing information directly into the \`instructions\` parameter. Scheduled agents have no access to external files unless you add explicit \`read_file\` steps.`;
-        logger.warn(`[${TOOL_NAME}] Task rejected: ${errorMsg}`);
-        return { taskId: "", success: false, error: errorMsg };
-      }
-
       const effectiveOffsetFromDayStart: { hours: number; minutes: number } =
         normalizeTimeParts(offsetFromDayStart);
 
@@ -116,6 +102,22 @@ export const addIntervalTool = tool({
         effectiveOffsetFromDayStart,
         effectiveTimezone,
       );
+
+      logger.debug(`[${TOOL_NAME}] Verifying instructions for: ${name}`);
+
+      const verificationResult = await verifyCronInstructionsAsync({
+        instructions,
+        tools,
+        taskType: "interval",
+        schedule: builtSchedule,
+        notifyUser,
+      });
+
+      if (!verificationResult.isClear) {
+        const errorMsg = `REJECTED. ${verificationResult.missingContext} Revise the draft or its permitted tools before retrying.`;
+        logger.warn(`[${TOOL_NAME}] Task rejected: ${errorMsg}`);
+        return { taskId: "", success: false, error: errorMsg };
+      }
 
       const task: IScheduledTask = buildTaskRecord({
         name,

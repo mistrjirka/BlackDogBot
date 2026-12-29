@@ -386,6 +386,7 @@ export const addOnceToolInputSchema = z
       .min(1)
       .describe("Tool names available to the task agent (required, at least one). Include finish_task for conditional alerts."),
     ...requiredDatetimeFields,
+    timezone: z.string().min(1).optional().describe("IANA timezone for the local date and time"),
     notifyUser: z.boolean()
       .describe("Whether to send a Telegram notification when this task completes (required)"),
     requireAnyResultFrom: observationToolsSchema,
@@ -484,6 +485,7 @@ export const editOnceToolInputSchema = z
       .optional()
       .describe("Updated list of available tool names"),
     ...optionalDatetimeFields,
+    timezone: z.string().min(1).optional().describe("IANA timezone for the local date and time"),
     notifyUser: z.boolean()
       .optional()
       .describe("Whether to send a Telegram notification"),
@@ -585,7 +587,7 @@ export const editInstructionsToolInputSchema = z.object({
     .describe("ID of the scheduled task to update"),
   instructions: z.string()
     .min(1)
-    .describe("Complete NEW instructions text for the scheduled task (full replacement)."),
+    .describe("Full replacement. Preserve unrelated requirements. For watchers include the first check, comparison with previous summaries, alert conditions and incomplete checks."),
   intention: z.string()
     .min(1)
     .describe("Why this instruction update is needed. Metadata only; does not modify instructions by itself."),

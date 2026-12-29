@@ -130,11 +130,15 @@ scheduler:
   historyTokens: 10000
 ```
 
+For chat scheduling, the main agent uses the [scheduled task guide](../skills/scheduled-tasks/SKILL.md) when drafting or replacing instructions. The chat tool `schedule_create` takes `kind` and `delivery`. Choose `daily` with local `hour`, `minute` and `timezone` for one run a day. BDB stores it as an interval of 24 hours, so use `kind=interval` when editing its schedule. Use `once` for a specific date and `interval` for other recurring checks.
+
+Choose `on_match` for alerts, `every_run` for reports and reminders, or `silent` for private work. Select only the tools needed to do the work. Chat tools handle delivery permissions and history automatically. Check the effective policy with `get_timed`. Editing the work tools preserves delivery unless you explicitly change it with `schedule_edit`.
+
 Each scheduled task has a private chat. At activation the scheduler loads previous findings as data in the current request. It prioritizes the most recent run and last dispatched alert, then adds older findings and silent results up to the estimated `historyTokens` budget. Set it to zero to skip automatic loading. The active run uses the normal model window and chat compaction settings. Old tool results stay out of the prompt until requested through `get_run_history`.
 
 For a watcher, set `requireAnyResultFrom` to an array of read tools from its `tools` list, for example `["mcp.searxng.searxng_web_search"]`. Choose tools that can run first without setup. The first step requests one or more of these tools. At least one must return a usable result during this run before the agent can finish or notify. A result alone cannot guarantee relevance or full coverage. Omit the field or use `[]` for reminders and tasks without this requirement.
 
-The agent ends each run with `finish_task`. Its summary stays internal. Only `notify=true` sends the supplied message. For conditional alerts set `notifyUser: false` and include `finish_task` in the task tools. For a report each time set `notifyUser: true`. The agent compares prior dispatches itself when `messageDedupEnabled` is enabled. These rules also apply to one-time jobs. Older `send_message` permissions map to conditional alerts.
+The agent ends each run with `finish_task`. Its summary stays internal. Only `notify=true` sends the supplied message. The saved task format is unchanged. Conditional alerts use `notifyUser: false` with `finish_task` in the task tools. Reports use `notifyUser: true`. The agent compares prior dispatches itself when `messageDedupEnabled` is enabled. These rules also apply to one-time jobs. Older `send_message` permissions map to conditional alerts.
 
 Before scheduling jobs, BlackDogBot imports historical messages from task JSON and the old LanceDB cron-messages table. Original data remains available for rollback. The import is transactional per task. Past silent runs cannot be reconstructed if they were never saved. The journal under `timed-history/` contains summaries, dispatch status and tool traces. Treat it as private data. It persists across restarts without automatic pruning. The budget limits model input, not disk usage. A manual `run_timed` preview reads history without adding a run. Other tools in a preview can still have side effects.
 

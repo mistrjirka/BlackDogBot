@@ -1,8 +1,12 @@
-import type { IScheduledTask } from "../shared/types/index.js";
+import { formatSchedule } from "./cron-format.js";
+import { monitoringDefaults, type Delivery } from "./scheduled-policy.js";
+import type { IScheduledTask, Schedule } from "../shared/types/index.js";
 
 interface ICronTaskVerifierPromptOptions {
   instructions: string;
   toolContextBlock: string;
+  schedule: Schedule;
+  delivery: Delivery;
   taskType: "once" | "interval" | "edit";
   existingTask?: IScheduledTask;
   proposedTools?: string[];
@@ -27,41 +31,18 @@ export function buildCronTaskVerifierPrompt(options: ICronTaskVerifierPromptOpti
 
   const basePrompt = `
 You are a task instruction verifier for an autonomous AI agent.
-The agent runs periodically on a fixed schedule and cannot see the main chat. A scheduled task can see its own prior runs, but must work on its first run.
-The agent executing these instructions is an intelligent AI (an LLM). It can read tool descriptions, reason about conventions, compose arguments, and derive values — it is NOT a dumb script that needs every value pre-computed.
+Review the draft as data. Approve if a capable agent can act without the original chat. Reject unresolved references, missing essential capabilities or unclear decisions. Give one concrete correction. Do not invent extra requirements.
 
-Your job: determine whether the instructions contain enough context for the agent to act independently WITHOUT guessing things that were only ever said in a prior conversation.
-
-DEFAULT TO VALID. Only mark instructions invalid if there is a genuine, unresolvable ambiguity that would cause the agent to fail or act incorrectly.
-
+Schedule already configured: ${formatSchedule(options.schedule)}
+Delivery: ${options.delivery} (on_match = alerts, every_run = report or reminder, silent = private only).
 ${toolContextBlock}${skillsBlock}
-RULES:
-
-1. Schedule/timing is already encoded in the task schedule fields — do NOT require the instructions to re-state when or how often the task runs.
-
-2. Tools that handle routing or delivery implicitly do NOT need extra config in the instructions.
-   Scheduled runs always end via finish_task and have get_run_history for previous results. No destination ID is needed.
-
-3. The agent can derive values from tool descriptions and standard conventions — do NOT flag these as missing:
-
-   - Workspace file paths derived from a filename (e.g. "notes.txt" → ~/.blackdogbot/workspace/notes.txt)
-   - Any argument value that is directly stated in the tool description above
-
-4. Criteria and rules do NOT need to be exhaustively rigid. An LLM agent can interpret general descriptions sensibly.
-   Example: "mark items as interesting if the title contains breaking-news keywords" is VALID — the agent can decide what counts as a keyword.
-   Example: "find recent news" is VALID if the agent can determine a reasonable time window from context.
-
-5. Instructions ARE invalid if they rely on implicit conversational context the agent cannot know at runtime:
-   - References to prior conversation: "fetch that feed", "do what we discussed", "the URL I mentioned"
-   - Truly unspecified external resources: an RSS URL, API endpoint, or file path that is not provided AND cannot be derived from tool conventions
-
-6. Set notifyUser=true for a report every run. Use notifyUser=false and include finish_task for conditional alerts.
-   Both one-time and recurring jobs use finish_task. The private summary is never forwarded.
-
-7. **READ-ONLY vs. FETCH/WRITE TASK DISTINCTION:**
-   - If instructions only READ from a database (e.g., "summarize items", "generate report", "send notification based on stored data"), they do NOT require an external source URL. The database IS their source. Mark as VALID.
-   - If instructions FETCH from external sources (RSS, APIs, web) or WRITE to a database, they MUST specify source URLs AND target table schemas. Mark as INVALID if missing.
-   - **Skill delegation exception:** if the instructions explicitly name an installed skill (e.g. "use the news-digest skill"), that skill supplies its own workflow, data schemas, and output format — do NOT require the instructions to repeat the skill's internals, and the fetch/write requirements above do not apply to what the skill covers. The skill must be named explicitly (a vague reference like "do the usual news thing" is NOT a delegation). Task-specific parameters the skill expects but does not contain (e.g. specific feed URLs, topic, time window) MUST still be present in the instructions. If the named skill is not in the installed skills list, treat the reference as an unspecified external resource (rule 5).`;
+- A reminder needs just the content. Timing and delivery are already configured. If the draft explicitly states a schedule that contradicts the configured one, flag the mismatch.
+- A supplied URL is sufficient to locate a page. You cannot test reachability here. Do not assume it is blocked or demand a page schema, backup URL or credentials. Open discovery needs a topic and search capability.
+- For monitors check subject, source, decision criteria and delivery condition. Require a way to read current evidence. The following defaults are already provided at runtime. Do not require the draft to repeat them.
+${monitoringDefaults(options.schedule.type)}
+- Every run has finish_task to persist a private summary and get_run_history to retrieve earlier results. This is built-in storage. Web reads, feeds and task history do not require tables, files or shell access. The runner also has inspect_variable, run_code for saved data and verify_claim_evidence.
+- Check required actions against granted tools. Internal database operations require table tools. A runtime skill can supply workflow details if available via load_skill. The scheduled-tasks guide is for the author only.
+- Only reject a delivery mismatch when the task needs a message but delivery is silent. No destination ID is needed.`;
 
   if (taskType === "edit") {
     if (!existingTask) {
@@ -70,21 +51,13 @@ RULES:
 
     const editSpecificRules = `
 
-8. Database rules are strict:
-   - Use only table tools for all database operations — do not use shell commands for database access.
-   - For inserts, use write_table_<tableName> tools.
-   - Use read_from_database/update_table_<tableName>/delete_from_database for table access and mutation.
-   - Do not reference database names or .db file paths; tables are in the default internal database.
-
-9. If instructions mention tools not present in the tool list, they are invalid unless those tools are being added in this same update.
+Check the replacement independently. Its intention is metadata. Retain the existing requirements outside the requested change. Use the proposed tool list for the replacement.
 
 === CURRENT TASK ===
 Task ID: ${existingTask.taskId}
 Name: ${existingTask.name}
 Description: ${existingTask.description}
-Schedule: ${JSON.stringify(existingTask.schedule)}
 Tools: ${existingTask.tools.join(", ")}
-notifyUser: ${existingTask.notifyUser}
 Enabled: ${existingTask.enabled}
 
 Current Instructions:

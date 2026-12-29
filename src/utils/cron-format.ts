@@ -16,7 +16,7 @@ export function normalizeTimeParts(
   };
 }
 
-function formatSchedule(schedule: Schedule, timezone?: string): string {
+export function formatSchedule(schedule: Schedule, timezone?: string): string {
   switch (schedule.type) {
     case "interval": {
       const everyStr: string = `every ${schedule.every.hours}h ${schedule.every.minutes}m`;
@@ -29,7 +29,7 @@ function formatSchedule(schedule: Schedule, timezone?: string): string {
       return `${everyStr}${offsetStr} (${tz})`;
     }
     case "once": {
-      return `once: ${formatRunAtLocal(schedule.runAt, timezone)}`;
+      return `once: ${formatRunAtLocal(schedule.runAt, schedule.timezone || timezone)}`;
     }
     default:
       return JSON.stringify(schedule);

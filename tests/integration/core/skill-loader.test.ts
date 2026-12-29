@@ -11,6 +11,8 @@ import { LoggerService } from "../../../src/services/logger.service.js";
 import type { ISkill } from "../../../src/shared/types/index.js";
 
 
+const bundled = ["coding-workflow", "container-maintenance", "mcp-management", "news-digest", "safe-self-development", "scheduled-tasks", "web-research"];
+
 let tempDir: string;
 let originalHome: string;
 let originalCwd: string;
@@ -440,6 +442,18 @@ describe("SkillLoaderService", () => {
     }
   });
 
+  it("loads task authoring separately from the news runner", async () => {
+    const service = SkillLoaderService.getInstance();
+    await service.loadAllSkillsAsync();
+    const author = await service.loadSkillInstructionsAsync("scheduled-tasks");
+    expect(author).toContain("edit_instructions");
+    expect(author).toContain("requireAnyResultFrom");
+    expect(author).toContain("last successful scan");
+    const news = await service.loadSkillInstructionsAsync("news-digest");
+    expect(news).toContain("finish_task");
+    expect(news).not.toMatch(/send_message|write_table_news_items/);
+  });
+
   it("should return all loaded skills via getAllSkills", async () => {
     const skillsDir: string = path.join(tempDir, ".blackdogbot", "skills");
 
@@ -452,11 +466,10 @@ describe("SkillLoaderService", () => {
 
     const all: ISkill[] = service.getAllSkills();
 
-    expect(all).toHaveLength(8);
 
     const names: string[] = all.map((s: ISkill) => s.name).sort();
 
-    expect(names).toEqual(["coding-workflow", "container-maintenance", "mcp-management", "news-digest", "safe-self-development", "skill-a", "skill-b", "web-research"]);
+    expect(names).toEqual([...bundled, "skill-a", "skill-b"].sort());
   });
 
   it("should return only available skills (setuped + model invocation enabled)", async () => {
@@ -473,7 +486,7 @@ describe("SkillLoaderService", () => {
 
     const available: ISkill[] = service.getAvailableSkills();
 
-    expect(available.map((skill: ISkill) => skill.name).sort()).toEqual(["coding-workflow", "container-maintenance", "mcp-management", "news-digest", "ready-skill", "safe-self-development", "web-research"]);
+    expect(available.map((skill: ISkill) => skill.name).sort()).toEqual([...bundled, "ready-skill"].sort());
   });
 
   it("should handle missing skills directory gracefully", async () => {
@@ -482,7 +495,7 @@ describe("SkillLoaderService", () => {
     await expect(service.loadAllSkillsAsync()).resolves.toBeUndefined();
     const all: ISkill[] = service.getAllSkills();
 
-    expect(all.map((skill: ISkill) => skill.name)).toEqual(["coding-workflow", "container-maintenance", "mcp-management", "news-digest", "safe-self-development", "web-research"]);
+    expect(all.map((skill: ISkill) => skill.name)).toEqual(bundled);
   });
 
   it("bounds the number of skill directories scanned per root", async () => {
@@ -511,8 +524,7 @@ describe("SkillLoaderService", () => {
     await service.loadAllSkillsAsync();
     const all: ISkill[] = service.getAllSkills();
 
-    expect(all).toHaveLength(7);
-    expect(all.map((skill: ISkill) => skill.name).sort()).toEqual(["coding-workflow", "container-maintenance", "mcp-management", "news-digest", "safe-self-development", "valid-skill", "web-research"]);
+    expect(all.map((skill: ISkill) => skill.name).sort()).toEqual([...bundled, "valid-skill"].sort());
   });
 
   it("rejects SKILL.md symlinks that escape the skill directory", async () => {
@@ -549,8 +561,7 @@ describe("SkillLoaderService", () => {
     await service.loadAllSkillsAsync();
     const all: ISkill[] = service.getAllSkills();
 
-    expect(all).toHaveLength(7);
-    expect(all.map((skill: ISkill) => skill.name).sort()).toEqual(["coding-workflow", "container-maintenance", "good-skill", "mcp-management", "news-digest", "safe-self-development", "web-research"]);
+    expect(all.map((skill: ISkill) => skill.name).sort()).toEqual([...bundled, "good-skill"].sort());
   });
 
   it("should skip regular files in skills directory (not directories)", async () => {
@@ -566,8 +577,7 @@ describe("SkillLoaderService", () => {
     await service.loadAllSkillsAsync();
     const all: ISkill[] = service.getAllSkills();
 
-    expect(all).toHaveLength(7);
-    expect(all.map((skill: ISkill) => skill.name).sort()).toEqual(["coding-workflow", "container-maintenance", "mcp-management", "news-digest", "real-skill", "safe-self-development", "web-research"]);
+    expect(all.map((skill: ISkill) => skill.name).sort()).toEqual([...bundled, "real-skill"].sort());
   });
 
   it("should return undefined for a non-existent skill via getSkill", async () => {

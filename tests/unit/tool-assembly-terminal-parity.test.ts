@@ -74,7 +74,8 @@ describe("chat vs cron tool-capability parity", () => {
     ] as const;
     for (const [merged, legacy] of originalSchemas) {
       const fields = Object.keys(merged.shape);
-      expect(Object.keys(legacy).filter((field) => !fields.includes(field))).toEqual([]);
+      expect(fields).toContain("delivery");
+      expect(Object.keys(legacy).filter((field) => field !== "notifyUser" && !fields.includes(field))).toEqual([]);
     }
     expect(scheduleEditTool.inputSchema.shape.enabled).toBeDefined();
   });

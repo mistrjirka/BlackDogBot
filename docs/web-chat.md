@@ -51,7 +51,7 @@ Ask the owner agent to send a file. Select its download card in the conversation
 
 ## Schedule a recurring check
 
-Describe the source, frequency, local start time and which changes deserve an alert. The scheduled agent runs its own instructions with the selected tools. It has no chat history. Use a distinct name per monitor and edit an existing schedule to change its frequency. Notifications go to configured notification channels. Web chat does not receive scheduled notifications.
+Describe the source, frequency, local start time and which changes deserve an alert. The bot writes self-contained instructions and selects the tools needed for the work. Each job has its own history of checks and deliveries. It cannot see the conversation where you created it. You can ask for alerts only on a match, a report every run, or private checks without messages. Use a distinct name per monitor and edit an existing schedule to change its frequency. Notifications go to configured notification channels. Web chat does not receive scheduled notifications.
 
 ## Change or reset a password
 

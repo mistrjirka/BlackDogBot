@@ -1,5 +1,7 @@
 import { tool, type Tool, type ToolExecutionOptions } from "ai";
 import { z } from "zod";
+import { resolveTimezone } from "../utils/time.js";
+import { deliveryFor, deliverySchema, deliverySettings } from "../utils/scheduled-policy.js";
 import { observationToolsSchema } from "../shared/schemas/cron.schemas.js";
 import { SchedulerService } from "../services/scheduler.service.js";
 
@@ -53,8 +55,8 @@ const scheduleCommon = {
   minute: z.number().int().optional(),
   every: timePart.optional(),
   offsetFromDayStart: timePart.optional(),
-  timezone: z.string().optional(),
-  notifyUser: z.boolean().optional(),
+  timezone: z.string().min(1).refine(tz => resolveTimezone(tz) === tz, "Use a valid IANA timezone").optional(),
+  delivery: deliverySchema.optional(),
   requireAnyResultFrom: observationToolsSchema,
   messageDedupEnabled: z.boolean().optional(),
   enabled: z.boolean().optional(),
@@ -64,17 +66,28 @@ const pendingIntervals = new Set<string>();
 const scheduleName = (name: string) => name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
 
 export const scheduleCreateTool = tool({
-  description: "Schedule an agent to follow instructions on each run. For monitors, search_timed first and use browser/search tools directly. No script or OS cron needed. interval requires every and offsetFromDayStart. once requires year/month/day/hour/minute.",
+  description: "Schedule an agent to follow instructions on each run. Use search_timed first and consult the scheduled-tasks skill before drafting. For a daily clock time use daily with hour and minute. For other recurring jobs use interval with every and offsetFromDayStart. once requires year/month/day/hour/minute.",
   inputSchema: z.object(scheduleCommon).omit({ enabled: true }).extend({
+    kind: z.enum(["once", "daily", "interval"]).describe("daily for one run per day at a local hour and minute. interval for other repeating schedules."),
     name: z.string().trim().min(1),
     description: z.string().trim().min(1),
-    instructions: z.string().trim().min(1).describe("Self-contained objective, sources, criteria, state and when to notify. The agent cannot see the main chat. Scheduled tasks retain their own prior results."),
-    tools: z.array(z.string().min(1)).min(1).describe("Exact tool names for each run. Include finish_task for conditional alerts."),
-    notifyUser: z.boolean().describe("true requests a report every run. For conditional alerts use false and include finish_task in tools."),
-    offsetFromDayStart: timePart.optional().describe("Local start time from midnight. For daily 09:00 use every={hours:24,minutes:0}, offsetFromDayStart={hours:9,minutes:0}."),
+    instructions: z.string().trim().min(1).describe("Self-contained job without main chat context. For watchers state sources and criteria, where to stop on the first run, what to compare with the last complete summary, when to alert and what to do if coverage is incomplete. For reminders give the reminder text."),
+    tools: z.array(z.string().min(1)).optional().describe("Exact tools needed for the work. Omit for a simple reminder. Delivery and history are automatic."),
+    delivery: deliverySchema,
+    every: timePart.optional().describe("Interval duration between runs. A clock time belongs in offsetFromDayStart."),
+    offsetFromDayStart: timePart.optional().describe("Interval only. Local start time from midnight."),
   }),
   execute: async (input, options) => {
-    const { kind, ...rest } = input;
+    const { kind, delivery, tools, ...fields } = input;
+    if (!delivery) return { success: false, error: "Choose delivery: on_match, every_run or silent." };
+    const rest = { ...fields, ...deliverySettings(delivery, tools ?? []) };
+    if (kind === "daily") {
+      if (fields.hour === undefined || fields.minute === undefined) {
+        return { success: false, error: "For daily provide hour and minute in local time." };
+      }
+      rest.every = { hours: 24, minutes: 0 };
+      rest.offsetFromDayStart = { hours: fields.hour, minutes: fields.minute };
+    }
     const schema = kind === "once" ? addOnceToolInputSchema : addIntervalToolInputSchema;
     const result = schema.safeParse(rest);
     if (!result.success) return { success: false, error: result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
@@ -102,7 +115,13 @@ export const scheduleEditTool = tool({
   description: "Edit a saved task after get_timed. kind=once edits its date/time; kind=interval edits its recurrence. Use edit_instructions separately for its instructions.",
   inputSchema: z.object({ ...scheduleCommon, taskId: z.string().min(1) }).omit({ instructions: true }),
   execute: async (input, options) => {
-    const { kind, ...rest } = input;
+    const { kind, delivery, tools, ...fields } = input;
+    const rest: typeof fields & { tools?: string[]; notifyUser?: boolean } = { ...fields };
+    if (delivery || tools) {
+      const current = await SchedulerService.getInstance().getTaskAsync(fields.taskId);
+      if (!current) return { success: false, error: "Task not found. Check get_timed." };
+      Object.assign(rest, deliverySettings(delivery ?? deliveryFor(current), tools ?? current.tools));
+    }
     const schema = kind === "once" ? editOnceToolInputSchema : editIntervalToolInputSchema;
     const result = schema.safeParse(rest);
     if (!result.success) return { success: false, error: result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };

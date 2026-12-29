@@ -5,6 +5,7 @@ import {
 import { SchedulerService } from "../services/scheduler.service.js";
 import { ConfigService } from "../services/config.service.js";
 import { IScheduledTask } from "../shared/types/index.js";
+import { deliveryFor, type Delivery } from "../utils/scheduled-policy.js";
 import { formatScheduledTask } from "../utils/cron-format.js";
 import type { ToolExecuteContext } from "../utils/tool-factory.js";
 
@@ -14,6 +15,7 @@ interface IGetTimedResult {
   success: boolean;
   task?: IScheduledTask;
   display?: string;
+  delivery?: Delivery;
   error?: string;
 }
 
@@ -43,6 +45,7 @@ export const getTimedTool = tool({
     return {
       success: true,
       task,
+      delivery: deliveryFor(task),
       display: formatScheduledTask(task, timezone),
     };
   },

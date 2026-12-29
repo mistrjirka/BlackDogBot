@@ -4,6 +4,7 @@ import type { IScheduledTask, ITraceCollector } from "../shared/types/index.js";
 import type { MessageSender } from "../tools/index.js";
 import { finishSchema, TaskHistory, type Finish } from "../services/task-history.js";
 import { VariableStore } from "../utils/variable-store.js";
+import { deliveryFor, monitoringDefaults } from "../utils/scheduled-policy.js";
 import { extractLastAssistantToolCalls } from "../utils/tool-call-tracker.js";
 
 // Inspect the SDK result, never the model's description of what it did.
@@ -56,7 +57,7 @@ export class ScheduledRun {
   constructor(task: IScheduledTask, activation: string, budget: number, dryRun: boolean,
     private readonly trace?: ITraceCollector) {
     this.sources = new Set(task.requireAnyResultFrom);
-    this.canNotify = task.notifyUser || task.tools.some(name => name === "finish_task" || name === "send_message");
+    this.canNotify = deliveryFor(task) !== "silent";
     this.history = new TaskHistory(task.taskId, activation, dryRun);
     try {
       this.instruction = this.history.context(budget) + this.history.activation;
@@ -155,5 +156,5 @@ export function scheduledPrompt(base: string, task: IScheduledTask, run: Schedul
   const observation = task.requireAnyResultFrom?.length
     ? `Start with a fresh observation using one of: ${task.requireAnyResultFrom.join(", ")}. History cannot satisfy this check. Distinguish search snippets from pages you actually read. Include source URLs when available.`
     : "";
-  return [base, aliases, policy, novelty, observation].filter(Boolean).join("\n\n");
+  return [base, aliases, policy, novelty, monitoringDefaults(task.schedule.type), observation].filter(Boolean).join("\n\n");
 }

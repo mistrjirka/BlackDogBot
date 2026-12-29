@@ -49,7 +49,7 @@ describe("stable merged tool interfaces", () => {
   });
 
   it("rejects missing schedule fields using old validators", async () => {
-    const once = await invoke(scheduleCreateTool, { kind: "once", name: "x" });
+    const once = await invoke(scheduleCreateTool, { kind: "once", name: "x", delivery: "every_run" });
     expect(once.success).toBe(false);
     expect(String(once.error)).toContain("description");
     const recurring = await invoke(scheduleCreateTool, { kind: "interval", name: "x" });
@@ -69,7 +69,7 @@ describe("stable merged tool interfaces", () => {
     expect(intervalKind).toBe("interval");
     expect(editOnceToolInputSchema.parse(onceLegacy).enabled).toBe(false);
     expect(editIntervalToolInputSchema.parse(intervalLegacy).enabled).toBe(true);
-    const create = { kind: "once", name: "Check", description: "Check", instructions: "Report", tools: ["send_message"], notifyUser: false, enabled: false };
+    const create = { kind: "once", name: "Check", description: "Check", instructions: "Report", tools: ["fetch_rss"], delivery: "on_match", enabled: false };
     expect(scheduleCreateTool.inputSchema.safeParse({kind: "once"}).success).toBe(false);
     expect("enabled" in scheduleCreateTool.inputSchema.parse(create)).toBe(false);
   });
@@ -81,7 +81,7 @@ describe("stable merged tool interfaces", () => {
     try {
       const result = await invoke(scheduleCreateTool, {
         name: "forum  MONITOR", kind: "interval", description: "Check", instructions: "Report",
-        tools: ["send_message"], notifyUser: false, every: {hours:12,minutes:0}, offsetFromDayStart:{hours:8,minutes:0},
+        tools: ["fetch_rss"], delivery: "on_match", every: {hours:12,minutes:0}, offsetFromDayStart:{hours:8,minutes:0},
       });
       expect(result).toMatchObject({ success: false, taskId: "old" });
     } finally {

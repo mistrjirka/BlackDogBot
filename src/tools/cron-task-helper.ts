@@ -5,14 +5,16 @@ import { SkillLoaderService } from "../services/skill-loader.service.js";
 import { generateId } from "../utils/id.js";
 import { generateObjectWithRetryAsync } from "../utils/llm-retry.js";
 import { buildCronToolContextBlockAsync } from "../utils/cron-tool-context.js";
+import { automaticRunTools, deliveryFor } from "../utils/scheduled-policy.js";
 import { buildCronTaskVerifierPrompt } from "../utils/cron-task-verifier.js";
 
 export interface ICronInstructionVerificationOptions {
   taskType: "once" | "interval" | "edit";
   instructions: string;
   tools: string[];
+  schedule: Schedule;
+  notifyUser: boolean;
   existingTask?: IScheduledTask;
-  proposedTools?: string[];
   intention?: string;
 }
 
@@ -35,15 +37,20 @@ export interface IBuildTaskRecordOptions {
 export async function verifyCronInstructionsAsync(
   options: ICronInstructionVerificationOptions,
 ): Promise<ICronInstructionVerificationResult> {
-  const toolContextBlock: string = await buildCronToolContextBlockAsync(options.tools);
+  const runTools = [...new Set([...options.tools, ...automaticRunTools])];
+  const toolContextBlock = await buildCronToolContextBlockAsync(runTools);
   const verifierPrompt: string = buildCronTaskVerifierPrompt({
     instructions: options.instructions,
     toolContextBlock,
     taskType: options.taskType,
+    schedule: options.schedule,
+    delivery: deliveryFor(options),
     existingTask: options.existingTask,
-    proposedTools: options.proposedTools,
+    proposedTools: runTools,
     intention: options.intention,
-    availableSkills: SkillLoaderService.getInstance().getAvailableSkills().map((skill) => skill.name),
+    availableSkills: options.tools.includes("load_skill")
+      ? SkillLoaderService.getInstance().getAvailableSkills().map(skill => skill.name).filter(name => name !== "scheduled-tasks")
+      : [],
   });
   const model = AiProviderService.getInstance().getModel();
   const verificationResult = await generateObjectWithRetryAsync({
