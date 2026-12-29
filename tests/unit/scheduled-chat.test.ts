@@ -16,7 +16,7 @@ import { ScheduledRun, scheduledPrompt } from "../../src/agent/scheduled-run.js"
 import { migrateTaskHistory } from "../../src/migrations/task-history.js";
 import { connect } from "@lancedb/lancedb";
 import { TelegramOutboxService } from "../../src/services/telegram-outbox.service.js";
-import { TaskHistory } from "../../src/services/task-history.js";
+import { finishSchema, TaskHistory } from "../../src/services/task-history.js";
 import { ConfigService } from "../../src/services/config.service.js";
 import { AiProviderService } from "../../src/services/ai-provider.service.js";
 import { McpService } from "../../src/services/mcp.service.js";
@@ -238,20 +238,23 @@ describe("Scheduled task chat", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("lets the same watcher reconsider a copied opening once without suppressing a real recurrence", async () => {
+  it("respects the first alert decision even with identical wording, long shared passages or a matching run number", async () => {
     const old = { ...alert, message: "Earlier status. ".repeat(15) + "Platform 2." };
     const previous = new TaskHistory(task.taskId, "first", false);
     previous.finish(old, "dispatched");
     previous.close();
-    for (const choice of [silent, old, { ...alert, message: "Platform 3." }]) {
+    for (const choice of [
+      silent, old,
+      { ...alert, message: "Platform 3.\n\n" + old.message },
+      { ...alert, message: "Train run #1 cancelled." },
+    ]) {
       const job = new ScheduledRun(task, "again", 5000, true);
       const send = vi.fn().mockResolvedValue("accepted");
       try {
-        const finish = job.tools().finish_task.execute!;
-        const opts = { toolCallId: "review", messages: [] };
-        expect(await finish({ ...old, message: old.message + " More text." }, opts)).toMatchObject({finished:false});
-        expect(job.shouldStop).toBe(false);
-        expect(await finish(choice === old ? { ...choice, repeatEvent: "Platform 2 closed again after reopening" } : choice, opts)).toMatchObject({finished:true});
+        const finish = job.tools().finish_task;
+        expect(finish.inputSchema).toBe(finishSchema);
+        expect(await finish.execute!(choice, { toolCallId: "decision", messages: [] })).toEqual({ finished: true });
+        expect(job.shouldStop).toBe(true);
         await job.complete(send);
         if (choice.notify) expect(send).toHaveBeenCalledExactlyOnceWith(choice.message);
         else expect(send).not.toHaveBeenCalled();
@@ -285,39 +288,6 @@ describe("Scheduled task chat", () => {
     } finally { job.history.close(); }
   });
 
-  it("holds the same stale tail when the only correction was removing a private run number", async () => {
-    const recap = "Old background and prior observations about the previous event. ".repeat(5);
-    const old = new TaskHistory(task.taskId, "earlier", false);
-    old.finish({ ...alert, message: "Different opening.\n\n" + recap }, "dispatched");
-    old.close();
-    const later = new TaskHistory(task.taskId, "latest", false);
-    later.finish({ ...alert, summary: "Private observation", message: "Another update" }, "dispatched");
-    later.close();
-    const job = new ScheduledRun(task, "again", 5000, false);
-    const send = vi.fn().mockResolvedValue("accepted");
-    try {
-      expect(job.instruction).not.toContain(recap);
-      expect(job.instruction).toContain("Private observation");
-      const opts = { toolCallId: "review", messages: [] };
-      const tools = job.tools();
-      const finish = tools.finish_task.execute!;
-      const entries = await tools.get_run_history.execute!({ deliveredOnly: true }, opts);
-      expect(JSON.stringify(entries)).not.toContain("Private observation");
-      expect(JSON.stringify(entries)).toContain("Another update");
-      const updated = "**Station closed**\n\n- [New entrance](https://rail.example/new)";
-      const noisy = updated + "\n\nDetails: " + recap;
-      for (const message of ["Since run #2: " + noisy, noisy]) {
-        expect(await finish({ ...alert, message }, opts)).toMatchObject({
-          finished: false, review: expect.stringContaining("paragraph(s) 3"),
-        });
-        expect(job.finish).toBeUndefined();
-      }
-      expect(await finish({ ...alert, message: updated }, opts)).toMatchObject({finished:true});
-      await job.complete(send);
-      expect(send).toHaveBeenCalledExactlyOnceWith(updated);
-    } finally { job.history.close(); }
-  });
-
   it("keeps a genuine new decision even when it says unchanged or repeats a long URL", async () => {
     const url = "https://example.org/" + "link".repeat(75);
     const old = new TaskHistory(task.taskId, "earlier", false);
@@ -332,52 +302,24 @@ describe("Scheduled task chat", () => {
     } finally { job.history.close(); }
   });
 
-  it("stops a failed review without broadcasting or advancing the comparison checkpoint", async () => {
-    const old = new TaskHistory(task.taskId, "earlier", false);
-    old.finish(alert, "dispatched");
-    old.close();
-    const job = new ScheduledRun(task, "again", 5000, false);
-    const send = vi.fn();
+  it("uses only the prior success time after a reset and replaces it with fresh observations", () => {
+    const lastRunAt = "2026-10-10T12:00:00.000Z";
+    const watcher = { ...task, lastRunAt, lastRunStatus: "success" as const };
+    const first = new ScheduledRun(watcher, "check", 5000, true);
     try {
-      const finish = job.tools().finish_task.execute!;
-      for (let i=0; i<3; i++) expect(await finish(alert, {toolCallId:"repeat", messages:[]})).toMatchObject({finished:false});
-      expect(job.shouldStop).toBe(true);
-      await expect(job.complete(send)).rejects.toThrow("still required review");
-      expect(send).not.toHaveBeenCalled();
-    } finally { job.history.close(); }
-    const after = new TaskHistory(task.taskId, "after", true);
+      expect(first.instruction).toContain(JSON.stringify({ lastSuccessfulRunAt: lastRunAt }));
+      expect(first.history.deliveries().delivered).toEqual([]);
+      expect(first.history.context(0, true, lastRunAt)).toBe("");
+    } finally { first.history.close(); }
+    const failed = new ScheduledRun({ ...watcher, lastRunStatus: "failure" }, "check", 5000, true);
+    try { expect(failed.instruction).toBe("check"); } finally { failed.history.close(); }
+    const save = new TaskHistory(task.taskId, "now", false);
+    try { save.finish(silent, "silent"); } finally { save.close(); }
+    const next = new ScheduledRun(watcher, "again", 5000, true);
     try {
-      expect(after.read().runs?.[0].delivery).toBe("incomplete");
-      expect(after.activation).toContain("after completed run #1");
-    } finally { after.close(); }
-  });
-
-  it("offers one review for private run references while leaving unrelated identifiers alone", async () => {
-    const h = new TaskHistory(task.taskId, "first", false);
-    h.finish(alert, "dispatched");
-    h.close();
-    const checkpoint = new TaskHistory(task.taskId, "second", false);
-    checkpoint.finish(silent, "silent");
-    checkpoint.close();
-    for (const [message, review] of [
-      ["Compared with run #1, new price", true],
-      ["New price since Run #2", true],
-      ["See issue #1 and public run #200", false],
-    ] as const) {
-      const job = new ScheduledRun(task, "again", 5000, true);
-      try {
-        const finish = job.tools().finish_task.execute!;
-        const opts = { toolCallId: "check", messages: [] };
-        const result = await finish({ ...alert, message }, opts);
-        expect(result).toMatchObject({ finished: !review });
-        if (review) {
-          expect(result).toMatchObject({ review: expect.stringContaining("internal run numbers") });
-          expect(job.shouldStop).toBe(false);
-          expect(await finish({ ...alert, message }, opts)).toMatchObject({ finished: true });
-        }
-        expect(job.finish?.message).toBe(message);
-      } finally { job.history.close(); }
-    }
+      expect(next.instruction).toContain(silent.summary);
+      expect(next.instruction).not.toContain(lastRunAt);
+    } finally { next.history.close(); }
   });
 
   it("passes the model's Markdown unchanged from a web watcher to Telegram and history", async () => {
@@ -593,7 +535,8 @@ describe("Scheduled task chat", () => {
       const pending = new TaskHistory(task.taskId, "next", true);
       try {
         expect(pending.read(undefined, 1).delivery).toBe("queued");
-        expect(pending.context(5000, true)).not.toContain("Sent:");
+        expect(pending.context(5000, true)).toContain("outstandingDoNotResend");
+        expect(pending.context(5000, true)).not.toContain(alert.message);
         expect(pending.context(5000, true)).not.toContain(id);
         expect(pending.activation).toContain("No completed runs");
       } finally { pending.close(); }

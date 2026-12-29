@@ -218,7 +218,7 @@ export class CronAgent extends BaseAgentBase {
     const variableStore = run.variables;
     while (true) {
       await this.processMessageAsync(currentInstruction, undefined, variableStore, run);
-      if (run.finish || run.reviewExhausted) return run.complete(messageSender);
+      if (run.finish) return run.complete(messageSender);
 
       if (pendingRebuild !== null && rebuildCount < maxRebuildRestarts) {
         const info: ICreateTableRebuildInfo = pendingRebuild;

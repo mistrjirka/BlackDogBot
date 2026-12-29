@@ -3,7 +3,7 @@
 ## v0.5.1
 
 - Separate the last private checkpoint from confirmed deliveries. Change watchers can look up sent alerts without loading old Telegram messages into the starting prompt.
-- Check for copied passages anywhere in a draft and review corrections again before sending. Keep genuine recurrences, regular reports and free-form Markdown supported.
+- Let the scheduled agent decide when a change merits an alert. Remove the text matching and review step so genuine recurrences can reuse wording.
 - Clarify how to report incomplete coverage and distinguish snippets from verified sources.
 
 ## v0.5.0

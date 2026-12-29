@@ -138,7 +138,7 @@ export const scheduledTaskSchema = z.object({
     .default(null),
   messageDedupEnabled: z.boolean()
     .default(true)
-    .describe("Whether message deduplication is enabled for this task"),
+    .describe("Ask the task agent to avoid repeating unchanged alerts"),
 }).refine(task => task.requireAnyResultFrom?.every(name => task.tools.includes(name) &&
   !["finish_task", "get_run_history", "send_message", "get_previous_message", "inspect_variable", "run_code", "verify_claim_evidence"].includes(name)) ?? true,
   { path: ["requireAnyResultFrom"], message: "Choose observation tools from this task's tools" });

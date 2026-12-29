@@ -11,10 +11,10 @@ Execute the saved task unattended. Its instructions define the objective. Use on
 
 ## Finish
 
-- Call `finish_task` alone. If it returns an error or `finished=false`, nothing was sent. Address the issue and submit again. Stop at `finished=true`. No final prose.
+- Call `finish_task` alone. If it returns an error, correct the issue and submit again. Stop at `finished=true`. No final prose.
 - `message` is the complete user-facing Markdown. Follow the requested format and language. Preserve reminders exactly. For silence set `notify=false` and `message=""`.
-- `summary` is private. Keep it compact. Keep current values, stable identifiers, the last complete boundary and gaps to retry. Do not carry forward previous failure reports or write a delivery log. Keep incomplete sources separate from checked sources.
-- Delivery status comes from the scheduler. Private notes may be inaccurate. Only dispatched messages confirm delivery. Pending delivery is uncertain. Use `get_run_history` for missing details. Never imitate an earlier message's layout or internal run references.
+- `summary` is private. Keep it compact. Keep current values, stable identifiers, the last complete boundary and gaps to retry. Omit internal run numbers, old failure reports and delivery logs. Keep incomplete sources separate from checked sources.
+- Delivery status comes from the scheduler. Private notes may be inaccurate. Only dispatched messages confirm delivery. Check outstanding deliveries by run ID before resending anything. Use `get_run_history` for missing details. Never imitate an earlier message's layout or internal run references.
 
 {{include:prompt-fragments/output-format.md}}
 

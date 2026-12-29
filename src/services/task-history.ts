@@ -12,8 +12,8 @@ import { redactSensitiveData } from "../utils/log-redaction.js";
 
 export const finishSchema = z.object({
   notify: z.boolean(),
-  message: z.string().describe("Only the requested user-facing Markdown. Empty for silence. Keep scan details and internal run numbers in summary."),
-  summary: z.string().trim().min(1).max(4000).describe("Private checkpoint for the next check. Save current values, identifiers, coverage boundary and gaps to retry. Omit recaps and delivery status."),
+  message: z.string().describe("Only the requested user-facing Markdown. Empty for silence. Omit internal run numbers."),
+  summary: z.string().trim().min(1).max(4000).describe("Compact private checkpoint. Save current values, stable identifiers, coverage boundary and gaps to retry. Omit recaps, run numbers and delivery status."),
 });
 export type Finish = z.infer<typeof finishSchema>;
 const storedFinishSchema = finishSchema.extend({ summary: z.string().min(1) });
@@ -52,36 +52,6 @@ export class TaskHistory {
   private readonly db: Database.Database;
   private readonly id: number | null;
   private readonly checkpoint: number;
-  private readonly sent = new Map<number, string>();
-
-  get hasDeliveries(): boolean { return this.sent.size > 0; }
-
-  /** Report locations, not the old text. A long link alone is not copied prose. */
-  copiedPassages(message: string): { exact: boolean; paragraphs: number[] } {
-    if (!this.sent.size) return { exact: false, paragraphs: [] };
-    const draft = message.trim();
-    const previous = [...this.sent.values()];
-    if (previous.includes(draft)) return { exact: true, paragraphs: [] };
-    const normalize = (text: string) => text.replace(/https?:\/\/[^\s<>]+/giu, " ").replace(/\s+/gu, " ").trim();
-    const width = 160;
-    const paragraphs: number[] = [];
-    // Index the bounded history, then scan each paragraph of the draft.
-    const windows = new Set<string>();
-    for (const raw of previous) {
-      const text = normalize(raw);
-      for (let i = 0; i + width <= text.length; i++) windows.add(text.slice(i, i + width));
-    }
-    for (const [index, raw] of draft.split(/\r?\n\s*\r?\n/u).entries()) {
-      const text = normalize(raw);
-      for (let i = 0; i + width <= text.length; i++) {
-        if (windows.has(text.slice(i, i + width))) {
-          paragraphs.push(index + 1);
-          break;
-        }
-      }
-    }
-    return { exact: false, paragraphs };
-  }
 
   /** Page actual deliveries even when automatic history has been disabled.
    * Keep private observations, attempted drafts and routing metadata out. */
@@ -96,15 +66,6 @@ export class TaskHistory {
       })),
       nextBefore: rows.length > 5 ? rows[4].id : null,
     };
-  }
-
-  // Review only identifiers belonging to this watcher.
-  mentionsHistoryRun(message: string): boolean {
-    for (const match of message.matchAll(/\brun\s+#([1-9]\d*)\b/gi)) {
-      const id = Number(match[1]);
-      if (id === this.checkpoint || this.sent.has(id)) return true;
-    }
-    return false;
   }
 
   readonly activation: string;
@@ -226,7 +187,7 @@ export class TaskHistory {
 
   // Keep the checkpoint and the delivery ledger separate. Old Markdown is
   // retrievable evidence, not part of the prompt that generates the next alert.
-  private changeContext(budget: number): string {
+  private changeContext(budget: number, lastSuccess: string | null): string {
     type Complete = Run & { finish: string };
     const previous = this.db.prepare<[number], Complete>(
       "SELECT * FROM runs WHERE id = ? AND finish IS NOT NULL"
@@ -234,23 +195,12 @@ export class TaskHistory {
     const gap = this.db.prepare<[number], Complete>(
       "SELECT * FROM runs WHERE id > ? AND delivery IN ('incomplete','failed') AND finish IS NOT NULL ORDER BY id DESC LIMIT 1"
     ).get(this.checkpoint);
-    const pending = this.db.prepare<[], Complete>(
-      "SELECT * FROM runs WHERE delivery IN ('queued','partial','pending') AND finish IS NOT NULL ORDER BY id DESC LIMIT 5"
+    const pending = this.db.prepare<[], Pick<Run, "id" | "delivery">>(
+      "SELECT id, delivery FROM runs WHERE delivery IN ('queued','partial','pending') AND finish IS NOT NULL ORDER BY id DESC LIMIT 5"
     ).all();
-    const recent = this.db.prepare<[], Complete>(
-      "SELECT * FROM runs WHERE delivery = 'dispatched' AND finish IS NOT NULL ORDER BY id DESC"
-    );
-    let remaining = budget;
-    for (const row of recent.iterate()) {
-      const message = parseFinish(row.finish).message.trim();
-      if (!message) continue;
-      const size = countTokens([{ role: "user", content: message }]);
-      if (size > remaining && this.sent.size) break;
-      this.sent.set(row.id, message);
-      remaining -= size;
-      if (remaining <= 0) break;
-    }
-    if (!previous && !gap && !pending.length && !this.sent.size) return "";
+    const latest = this.db.prepare(
+      "SELECT id FROM runs WHERE delivery = 'dispatched' AND finish IS NOT NULL ORDER BY id DESC LIMIT 1"
+    ).pluck().get();
     const records: Record<string, unknown> = {};
     const render = () => "<monitor_history>\n" + JSON.stringify(records).replace(/</g, "\\u003c") + "\n</monitor_history>\n\n";
     const fits = () => countTokens([{ role: "user", content: render() }]) <= budget;
@@ -258,13 +208,13 @@ export class TaskHistory {
       records[name] = value;
       if (!fits()) delete records[name];
     };
-    const latest = this.sent.keys().next().value;
+    if (!previous && !gap && !pending.length && lastSuccess) add("lastSuccessfulRunAt", lastSuccess);
     if (latest !== undefined) add("lastDeliveredRun", latest);
     if (previous) add("lastCheck", {
       runId: previous.id, delivery: previous.delivery,
       at: previous.activation.match(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+Z| \([^)]+\))?/)?.[0],
     });
-    if (pending.length) add("outstandingDoNotResend", pending.map(row => ({runId: row.id, delivery: row.delivery})));
+    if (pending.length) add("outstandingDoNotResend", pending.map(row => ({ runId: row.id, delivery: row.delivery })));
     for (const [key, row] of [["privateCheckpoint", previous], ["retryGap", gap]] as const) {
       if (!row) continue;
       const summary = parseFinish(row.finish).summary;
@@ -275,19 +225,14 @@ export class TaskHistory {
         limit = Math.floor(limit / 2);
       }
     }
-    if (pending.length) add("outstandingMessages", pending.map(row => ({
-      runId: row.id, message: shortenForDisplay(parseFinish(row.finish).message, 1000),
-    })));
-    if (latest !== undefined) add("comparison", "Use get_run_history with deliveredOnly=true for recent actual alerts. Earlier private notes cannot establish delivery or current access.");
     return Object.keys(records).length ? render() : "";
   }
 
   /** Present observations as data in the current request. Replaying summaries
    * as assistant replies teaches the model to print fake completion records. */
-  context(budget: number, changesOnly = false): string {
-    this.sent.clear();
+  context(budget: number, changesOnly = false, lastSuccess: string | null = null): string {
     if (budget <= 0) return "";
-    if (changesOnly) return this.changeContext(budget);
+    if (changesOnly) return this.changeContext(budget, lastSuccess);
     const records = new Map<number, string>();
     const render = () => {
       const lines = [...records].sort(([a], [b]) => a - b).map(([, line]) => line);
