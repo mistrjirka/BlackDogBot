@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.0
+
+- Give each scheduled task a private history across runs. Existing tasks import earlier notifications so monitors can compare new findings with what you already received.
+- Separate scheduled reports, alerts and silent checks. Tasks that require a fresh observation must get a successful result before they can finish.
+- Show recurring web alerts as linked items. Mark search snippets and indirect claims, and omit links that did not appear during the current check.
+- Render headings, lists, quotes and tables with Telegram rich messages. Show a short reason and local time when a scheduled check fails or gets skipped.
+- Detect repeated tool results across longer loops and keep completed work when the agent needs to change approach.
+- Add optional stable release notifications for subscribed private Telegram chats.
+
 ## v0.3.3
 
 - Simulate Docker updates during activation tests. Running the upgrade checks no longer triggers real container updates or their Telegram notifications. The 180-second limit for the Python suite is unchanged.
