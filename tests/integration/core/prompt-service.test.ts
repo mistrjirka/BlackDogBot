@@ -235,6 +235,9 @@ describe("PromptService", () => {
 
     expect(content).toContain("finish_task");
     expect(content).toContain("get_run_history");
+    expect(content).toContain("Only search snippets were available.");
+    expect(content).toContain("check the end");
+    expect(content).not.toMatch(/add_interval|create_table|ask for guidance|write_file|ask for confirmation/i);
     expect(content).not.toMatch(/send_message|dispatch policy|novelty check|automatically forwarded/i);
   });
 

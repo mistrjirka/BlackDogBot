@@ -16,7 +16,7 @@ describe("web research tool routing", () => {
     expect(route).toContain("mcp.searxng.searxng_web_search");
     expect(route).toContain("mcp.scrapling.browser_fetch_once");
     expect(route).toContain("mcp.playwright");
-    expect(route).toContain("skip search");
+    expect(route).toContain("Also search when requested");
     expect(route).toContain("HTTP 200 alone");
     expect(route).toContain("plain text or Markdown rather than HTML/DOM");
   });
@@ -48,7 +48,7 @@ describe("web research tool routing", () => {
   it("uses connected scraper without search or Playwright", () => {
     const route = buildWebResearchRoutingInstruction(["mcp.scrapling.browser_fetch_once"]);
     expect(route).toContain("mcp.scrapling.browser_fetch_once");
-    expect(route).toContain("skip searching");
+    expect(route).toContain("Use supplied URLs directly");
     expect(route).not.toContain("mcp.searxng");
   });
 

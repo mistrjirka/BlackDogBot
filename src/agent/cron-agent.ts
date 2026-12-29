@@ -86,6 +86,9 @@ export class CronAgent extends BaseAgentBase {
       try {
         this.setMessagesSink(messages => { run.messages = messages; });
         return await this._executeTaskInnerAsync(task, messageSender, run);
+      } catch (error) {
+        run.recordIncomplete();
+        throw error;
       } finally {
         this.setMessagesSink(null);
         run.history.close();
@@ -259,11 +262,12 @@ export class CronAgent extends BaseAgentBase {
         build(tools, task.requireAnyResultFrom);
         continue;
       }
-      run.requireObservation();
       // A prose-only answer can only be repaired with the terminal tool.
       build({ finish_task: tools.finish_task }, ["finish_task"]);
       await this.processMessageAsync(
-        "End now with finish_task only. Use the existing results. Do not repeat any work.",
+        run.needsObservation
+          ? "The required observation failed. Use finish_task alone with notify=false and a private summary of the coverage gap."
+          : "End now with finish_task only. Use the existing results. Do not repeat any work.",
         undefined, variableStore, run,
       );
       return run.complete(messageSender);

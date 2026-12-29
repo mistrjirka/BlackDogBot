@@ -119,7 +119,7 @@ describe("MainAgent unit", () => {
     expect(prompt).toContain("1. DISCOVER");
     expect(prompt).toContain("2. READ");
     expect(prompt).toContain("3. ESCALATE");
-    expect(prompt).toContain("When a URL is already supplied, skip searching");
+    expect(prompt).toContain("Use supplied URLs directly");
   });
 
   it("should explain the dynamic skill workflow and boundaries", async () => {

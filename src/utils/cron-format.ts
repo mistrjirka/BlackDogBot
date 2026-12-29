@@ -1,3 +1,4 @@
+import { deliveryFor } from "./scheduled-policy.js";
 import type { IScheduledTask, Schedule } from "../shared/types/index.js";
 
 /**
@@ -72,7 +73,7 @@ export function formatScheduledTask(task: IScheduledTask, timezone?: string): st
   lines.push(`Schedule: ${formatSchedule(task.schedule, timezone)}`);
   lines.push(`Tools: [${task.tools.join(", ")}]`);
   lines.push(`Enabled: ${task.enabled}`);
-  lines.push(`Notify User: ${task.notifyUser}`);
+  lines.push(`Delivery: ${deliveryFor(task)}`);
   if (task.requireAnyResultFrom?.length) lines.push(`Requires a result from: ${task.requireAnyResultFrom.join(", ")}`);
   lines.push(`Message Dedup Enabled: ${task.messageDedupEnabled}`);
   lines.push("");

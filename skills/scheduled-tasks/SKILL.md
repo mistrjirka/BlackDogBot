@@ -25,6 +25,8 @@ Use this guide while authoring. Save only the concrete job. The runner sees its 
 
 Select only available tools needed to carry out the plan. Include every step of a browser interaction if needed. Use a direct reader alone when sufficient. For watchers set `requireAnyResultFrom` to permitted tools that return fresh evidence. Opening a browser or loading a skill is insufficient. Choose `delivery` separately. Use `on_match` for conditional alerts, `every_run` for reports or reminders, and `silent` for private work. The scheduler supplies history and delivery tools. Use built-in summary history for comparisons. Never add shell, file or table access to appease a verifier. Fix the specific omission or report an unresolved blocker.
 
+For a change alert, give one example when the distinction is subtle. If the arrival time is unchanged and the platform moved, send only the new platform. A second source repeating the same arrival time warrants silence. Only require a fixed layout when the user requests one.
+
 Mentally test a match whose title lacks expected keywords, an unchanged item, and an inaccessible source. Make their outcomes clear. For example, a restored service can update yesterday's incident under the same ID. Check its current status, alert on the requested transition once, and keep an unreadable status page unresolved.
 
 Compare the saved schedule, timezone, delivery and instructions with the request using `get_timed`. After a timeout, look it up before retrying. Do not run or deliver a live test unless requested.

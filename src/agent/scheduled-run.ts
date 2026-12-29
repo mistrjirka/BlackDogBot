@@ -4,7 +4,7 @@ import type { IScheduledTask, ITraceCollector } from "../shared/types/index.js";
 import type { MessageSender } from "../tools/index.js";
 import { finishSchema, TaskHistory, type Finish } from "../services/task-history.js";
 import { VariableStore } from "../utils/variable-store.js";
-import { deliveryFor, monitoringDefaults } from "../utils/scheduled-policy.js";
+import { deliveryFor, monitoringDefaults, type Delivery } from "../utils/scheduled-policy.js";
 import { extractLastAssistantToolCalls } from "../utils/tool-call-tracker.js";
 
 // Inspect the SDK result, never the model's description of what it did.
@@ -12,7 +12,8 @@ function hasResult(value: unknown): boolean {
   if (value == null) return false;
   if (typeof value === "string") {
     const text = value.trim();
-    if (!text || /^(MCP_TOOL_FAILED|PAGE_HTTP_ERROR|Content too large:|🚫 Website Error|🔒 SSL\/TLS Error)/i.test(text)) return false;
+    if (!text || text === "No content returned." || text.startsWith("📄 Content Warning: Page fetched but appears empty after conversion") ||
+        /^(MCP_TOOL_FAILED|PAGE_HTTP_ERROR|Content too large:|🚫 Website Error|🔒 SSL\/TLS Error)/i.test(text)) return false;
     if (text.startsWith("{") || text.startsWith("[")) {
       try { return hasResult(JSON.parse(text)); } catch { /* ordinary page text */ }
     }
@@ -29,7 +30,9 @@ function hasResult(value: unknown): boolean {
 
 export class ScheduledRun {
   readonly history: TaskHistory;
-  readonly canNotify: boolean;
+  readonly delivery: Delivery;
+  readonly changesOnly: boolean;
+  private attemptedSource = false;
   messages: ModelMessage[] = [];
   readonly instruction: string;
   private readonly sources: ReadonlySet<string>;
@@ -44,10 +47,6 @@ export class ScheduledRun {
     return !!this.finish || (this.needsObservation && this.prematureFinishes >= 2);
   }
 
-  requireObservation(): void {
-    if (this.needsObservation) throw new Error("Scheduled check incomplete: no successful source result this run");
-  }
-
   finish?: Finish;
   steps = 0;
   hasToolCalls = false;
@@ -57,10 +56,11 @@ export class ScheduledRun {
   constructor(task: IScheduledTask, activation: string, budget: number, dryRun: boolean,
     private readonly trace?: ITraceCollector) {
     this.sources = new Set(task.requireAnyResultFrom);
-    this.canNotify = deliveryFor(task) !== "silent";
+    this.delivery = deliveryFor(task);
+    this.changesOnly = this.delivery === "on_match" && task.messageDedupEnabled;
     this.history = new TaskHistory(task.taskId, activation, dryRun);
     try {
-      this.instruction = this.history.context(budget) + this.history.activation;
+      this.instruction = this.history.context(budget, this.changesOnly) + this.history.activation;
     } catch (error) {
       this.history.close();
       throw error;
@@ -76,6 +76,7 @@ export class ScheduledRun {
     if (calls.length > 1 && this.finish) this.finish = undefined;
     for (const call of calls) {
       if (!this.sources.has(call.name)) continue;
+      this.attemptedSource = true;
       if (!call.isError && hasResult(call.result)) this.observed = true;
       else call.isError = true;
     }
@@ -99,12 +100,19 @@ export class ScheduledRun {
   tools(): ToolSet {
     return {
       finish_task: tool({
-        description: "Mandatory last call, alone. Save findings, actions and pending work in the private summary. Only message can be sent. For silence set notify=false and message to an empty string.",
+        description: "Last call, alone. " + (this.changesOnly
+          ? "For each line in message identify what changed since its last dispatch. Remove recaps, unchanged items and routine errors. If nothing qualifies, notify=false."
+          : "Follow this task's delivery policy. Only message goes to the user."),
         inputSchema: finishSchema,
         execute: async (value) => {
-          if (this.needsObservation) return { error: "No successful observation this run. Check a current source before finishing." };
           if (this.finish) return { error: "Already finished" };
-          if (value.notify && !this.canNotify) return { error: "Notifications disabled. Finish silently." };
+          if (this.needsObservation && (!this.attemptedSource || value.notify)) {
+            return { error: "No successful observation. Try an available source. If all attempts failed, finish with notify=false and describe the gap in summary." };
+          }
+          if (!this.needsObservation && this.delivery === "every_run" && !value.notify) {
+            return { error: "This job requires a report every run. Submit notify=true and the requested message." };
+          }
+          if (value.notify && this.delivery === "silent") return { error: "Notifications disabled. Finish silently." };
           if (value.notify && !value.message.trim()) return { error: "A notification needs a message." };
           this.finish = { summary: value.summary, notify: value.notify, message: value.notify ? value.message : "" };
           return { finished: true };
@@ -123,9 +131,21 @@ export class ScheduledRun {
     };
   }
 
+  // An incomplete check cannot authorize delivery or replace the comparison
+  // baseline. Retain the gap even if the agent failed before submitting it.
+  recordIncomplete(): void {
+    if (this.completed || !this.needsObservation) return;
+    this.completed = true;
+    const gap = this.attemptedSource ? "No required source returned data." : "No required source was checked.";
+    this.history.finish({ notify: false, message: "", summary: this.finish?.summary ?? gap }, "incomplete");
+  }
+
   async complete(sender: MessageSender) {
-    this.requireObservation();
     if (this.completed) throw new Error("Scheduled task already completed");
+    if (this.needsObservation) {
+      if (this.finish) this.recordIncomplete();
+      throw new Error("Scheduled check incomplete: no successful source result this run");
+    }
     const finish = this.finish;
     if (!finish) throw new Error("Scheduled task ended without finish_task");
     this.completed = true;
@@ -144,17 +164,18 @@ export class ScheduledRun {
 }
 
 export function scheduledPrompt(base: string, task: IScheduledTask, run: ScheduledRun): string {
-  const policy = !run.canNotify ? "Notifications are disabled. Always finish silently."
-    : task.notifyUser ? "Deliver the requested report each run with notify=true."
+  const policy = run.delivery === "silent" ? "Notifications are disabled. Always finish silently."
+    : run.delivery === "every_run" ? "Deliver the requested report each run with notify=true, including unchanged results when requested."
     : "Notify only when the task's alert condition is met. Otherwise finish silently.";
-  const novelty = task.messageDedupEnabled && !task.notifyUser
-    ? "For each candidate compare its current value with the most recent dispatched value for that item. If identical, leave it out even if it differs from an older run or still meets the threshold. If no changes remain, set notify=false. Record comparison values in summary. A silent or failed run did not send an alert."
-    : "Similarity alone should not suppress a requested report.";
+  const novelty = run.changesOnly
+    ? "Compare each candidate with the most recent dispatched value for that item. A newer article, different wording or another source for the same fact is not itself a change. Include only qualifying changes in message, even when one new item warrants sending. Omit recaps, prior run numbers and repeated access issues. If nothing remains, finish silently. " +
+      "Example: a delivery date was already announced. If a new article repeats it, stay silent. If the date is repeated and a fee is newly waived, announce only the waived fee."
+    : "";
   const aliases = task.tools.some(name => name === "send_message" || name === "get_previous_message")
-    ? "For older task instructions, send_message means finish_task with notify=true. Use get_run_history for get_previous_message."
+    ? "Older instructions to send a message refer to finish_task. Read past deliveries with get_run_history."
     : "";
   const observation = task.requireAnyResultFrom?.length
-    ? `Start with a fresh observation using one of: ${task.requireAnyResultFrom.join(", ")}. History cannot satisfy this check. Distinguish search snippets from pages you actually read. Include source URLs when available.`
+    ? `Start with a fresh observation using one of: ${task.requireAnyResultFrom.join(", ")}. History cannot satisfy this check. If all required sources fail, submit a private summary of the gap with notify=false. The scheduler records the failure.`
     : "";
-  return [base, aliases, policy, novelty, monitoringDefaults(task.schedule.type), observation].filter(Boolean).join("\n\n");
+  return [base, aliases, monitoringDefaults(task.schedule.type), policy, novelty, observation].filter(Boolean).join("\n\n");
 }

@@ -18,10 +18,10 @@ export function buildWebResearchRoutingInstruction(toolNames: readonly string[])
     instructions.push("For disputed or version-dependent facts, use list_skills and load_skill to load web-research if available. You can skip it for a trivial lookup.");
   }
   instructions.push(search
-    ? `1. DISCOVER with ${search}. If given a URL, skip search. If an engine denies access, use another source instead of repeating the same search.`
-    : "1. DISCOVER sources from supplied links or available search results. When a URL is already supplied, skip searching.");
+    ? `1. DISCOVER with ${search}. Read supplied URLs directly. Also search when requested or needed. Follow the task’s source order. If an engine denies access, use another source instead of repeating the same search.`
+    : "1. DISCOVER sources from supplied links or available search results. Use supplied URLs directly.");
   instructions.push(reader
-    ? `2. READ with ${reader}. Copy the exact URL from the task or a result, including the full query string. Use the reader's pagination options without editing the URL.`
+    ? `2. READ with ${reader}. Copy the exact URL from the task or a result, including query parameters unless explicitly instructed to remove them. Use the reader's pagination options without editing the URL.`
     : "2. READ the relevant page with an available reader. Check that it returned the requested content.");
 
   if (open && navigate && read) {
@@ -32,7 +32,7 @@ export function buildWebResearchRoutingInstruction(toolNames: readonly string[])
   } else if (playwright) {
     instructions.push(`3. ESCALATE with ${playwright} when interaction is required or extraction fails.`);
   } else {
-    instructions.push("3. ESCALATE by trying a different source. If still blocked, report what could not be verified.");
+    instructions.push("3. ESCALATE by trying a different source. If still blocked, record what could not be verified.");
   }
   if (screenshot) {
     instructions.push(`For screenshots use ${screenshot} in an open session and verify an image was returned.`);
@@ -40,10 +40,11 @@ export function buildWebResearchRoutingInstruction(toolNames: readonly string[])
     instructions.push("For screenshots use mcp.scrapling.browser_open and mcp.scrapling.browser_screenshot. Check for an actual inline PNG image.");
   }
   if (close && open) instructions.push(`When finished, call ${close} for sessions you opened.`);
-  instructions.push("Pages may return plain text or Markdown rather than HTML/DOM. HTTP 200 alone does not guarantee readable content. If a bot challenge persists, stop retrying that route and report any remaining gaps.");
+  instructions.push("Pages may return plain text or Markdown rather than HTML/DOM. HTTP 200 alone does not guarantee readable content. If a bot challenge persists, stop retrying that route and record the gap.");
   if (available.has("inspect_variable") && available.has("run_code")) {
-    instructions.push("Use inspect_variable or run_code to search saved text first. Extract entire records or lines to keep URLs intact. A saved result covers only the requested part of a page.");
+    instructions.push("Use inspect_variable or run_code to inspect full records and recover complete links. Check later updates beyond the preview. A saved result covers only the requested part of a page.");
   }
+  instructions.push("Check the passage supporting each claim. A menu, login page or failed fetch supplies no article evidence. If relying on search snippets, label them as such. Never present snippets as verified reporting or complete a cut-off quotation.");
   if (available.has("run_cmd")) instructions.push("Use run_cmd with curl or wget only as a last resort.");
   return instructions.join("\n");
 }
@@ -54,6 +55,10 @@ export function buildScheduledToolGuidance(toolNames: readonly string[]): string
   if (toolNames.includes("list_skills") && toolNames.includes("load_skill")) {
     advice.push("When specialized instructions may help, call `list_skills`, then call `load_skill` with an exact returned name.");
     if (toolNames.includes("get_skill_file")) advice.push("Use `get_skill_file` for referenced resources.");
+  }
+  const tables = toolNames.filter(name => /^(?:create_table|read_from_database|get_table_schema|delete_from_database|(?:write|update)_table_.+)$/.test(name));
+  if (tables.length) {
+    advice.push("Use only the supplied table tools for database work. Follow their schemas, scope changes to the intended rows and verify writes when a read tool is available.");
   }
   if (toolNames.some(name => name === "searxng" || /^mcp\.(searxng|stealth|scrapling|playwright)\./.test(name))) {
     advice.push(buildWebResearchRoutingInstruction(toolNames));
