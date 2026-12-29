@@ -104,6 +104,16 @@ export class SchedulerService {
     this._onTaskSkipped = callback;
   }
 
+  /** Avoid a cutover while a job is running, waiting or about to start. */
+  public shouldDeferUpdate(now = Date.now()): boolean {
+    if (this.getRunningTaskCount() || this.getQueuedTaskCount()) return true;
+    return this.getTasksByEnabled(true).some(task => {
+      const due = task.schedule.type === "once"
+        ? Date.parse(task.schedule.runAt) : this._resolveNextIntervalSlotMs(task, now);
+      return due >= now && due - now <= 120_000;
+    });
+  }
+
   /** Number of cron tasks currently executing. */
   public getRunningTaskCount(): number {
     return this._runningTaskCount;
@@ -412,7 +422,7 @@ export class SchedulerService {
     return referenceMs - offsetMs;
   }
 
-  private _resolveNextIntervalSlotMs(task: IScheduledTask): number {
+  private _resolveNextIntervalSlotMs(task: IScheduledTask, nowMs = Date.now()): number {
     if (task.schedule.type !== "interval") {
       return 0;
     }
@@ -426,8 +436,6 @@ export class SchedulerService {
     const offsetMs: number = offsetMinutes * 60000;
 
     const timezone: string = schedule.timezone || this._resolveScheduleTimezone(undefined);
-    const nowMs: number = Date.now();
-
     let formatter: Intl.DateTimeFormat;
 
     try {
@@ -693,12 +701,18 @@ export class SchedulerService {
           return;
         }
 
-        const timeoutId: NodeJS.Timeout = setTimeout(() => {
-          this._timeouts.delete(task.taskId);
-          this._dispatchOrEnqueue(task, executeCallback);
-        }, delayMs);
-
-        this._timeouts.set(task.taskId, timeoutId);
+        // Node turns delays over 2^31 - 1 ms into 1 ms. Recheck the
+        // absolute deadline after each chunk, including a wall clock change.
+        const arm = (remaining: number): void => {
+          const timeoutId = setTimeout(() => {
+            this._timeouts.delete(task.taskId);
+            const left = runAtDate.getTime() - Date.now();
+            if (left > 0) arm(left);
+            else this._dispatchOrEnqueue(task, executeCallback);
+          }, Math.min(remaining, 2_147_483_647));
+          this._timeouts.set(task.taskId, timeoutId);
+        };
+        arm(delayMs);
         this._logger.debug("Scheduled one-time task", {
           taskId: task.taskId,
           runAt: schedule.runAt,

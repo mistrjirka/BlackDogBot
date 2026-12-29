@@ -1,10 +1,10 @@
 import type { IAgentResult } from "../agent/base-agent.js";
 import type { IScheduledTask, ScheduledRunOptions } from "../shared/types/index.js";
-import type { MessageSender } from "../tools/knowledge-tool-factory.js";
+import type { ScheduledSender } from "../utils/scheduler-notifications.js";
 
 export type RunTimedTaskExecutor = (
   task: IScheduledTask,
-  sender: MessageSender,
+  sender: ScheduledSender,
   options?: ScheduledRunOptions,
 ) => Promise<IAgentResult>;
 

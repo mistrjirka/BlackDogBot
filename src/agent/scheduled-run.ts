@@ -1,9 +1,9 @@
 import { tool, type ModelMessage, type ToolSet } from "ai";
 import { z } from "zod";
 import type { IScheduledTask, ITraceCollector } from "../shared/types/index.js";
-import type { MessageSender } from "../tools/index.js";
+import type { ScheduledSender } from "../utils/scheduler-notifications.js";
 import { finishSchema, TaskHistory, type Finish } from "../services/task-history.js";
-import { VariableStore } from "../utils/variable-store.js";
+import { VariableStore, isFailedMcpText } from "../utils/variable-store.js";
 import { deliveryFor, monitoringDefaults, type Delivery } from "../utils/scheduled-policy.js";
 import { extractLastAssistantToolCalls } from "../utils/tool-call-tracker.js";
 
@@ -12,8 +12,7 @@ function hasResult(value: unknown): boolean {
   if (value == null) return false;
   if (typeof value === "string") {
     const text = value.trim();
-    if (!text || text === "No content returned." || text.startsWith("📄 Content Warning: Page fetched but appears empty after conversion") ||
-        /^(MCP_TOOL_FAILED|PAGE_HTTP_ERROR|Content too large:|🚫 Website Error|🔒 SSL\/TLS Error)/i.test(text)) return false;
+    if (!text || isFailedMcpText(text)) return false;
     if (text.startsWith("{") || text.startsWith("[")) {
       try { return hasResult(JSON.parse(text)); } catch { /* ordinary page text */ }
     }
@@ -23,6 +22,7 @@ function hasResult(value: unknown): boolean {
   if (typeof value !== "object") return true;
   if (("error" in value && value.error) || ("isError" in value && value.isError) ||
       ("success" in value && value.success === false)) return false;
+  if ("ok" in value && value.ok === false) return false;
   if ("type" in value && value.type === "text" && "text" in value) return hasResult(value.text);
   if ("content" in value && Array.isArray(value.content)) return hasResult(value.content);
   return Object.keys(value).length > 0;
@@ -140,7 +140,7 @@ export class ScheduledRun {
     this.history.finish({ notify: false, message: "", summary: this.finish?.summary ?? gap }, "incomplete");
   }
 
-  async complete(sender: MessageSender) {
+  async complete(sender: ScheduledSender) {
     if (this.completed) throw new Error("Scheduled task already completed");
     if (this.needsObservation) {
       if (this.finish) this.recordIncomplete();
@@ -151,13 +151,20 @@ export class ScheduledRun {
     this.completed = true;
     this.history.finish(finish, finish.notify ? "pending" : "silent");
     if (finish.notify) {
+      let receipt;
       try {
-        if (await sender(finish.message) === null) throw new Error("Notification was not accepted");
+        receipt = await sender(finish.message);
       } catch (error) {
         this.history.finish(finish, "failed");
         throw error;
       }
-      this.history.finish(finish, "dispatched");
+      if (Array.isArray(receipt)) {
+        const status = this.history.recordDelivery(receipt);
+        if (status === "failed") throw new Error("No notification channel accepted the scheduled message");
+      } else {
+        this.history.finish(finish, receipt === null ? "failed" : "dispatched");
+        if (receipt === null) throw new Error("Notification was not accepted");
+      }
     }
     return { text: finish.summary, stepsCount: this.steps };
   }

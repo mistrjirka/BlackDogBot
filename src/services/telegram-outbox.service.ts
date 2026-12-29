@@ -10,6 +10,24 @@ import { getTelegramOutboxDbPath } from "../utils/paths.js";
 
 export type TelegramOutboxStatus = "pending" | "sent" | "permanent_failed" | "dropped_by_cap";
 
+// The durable outbox remains authoritative across bot restarts. A missing
+// receipt means delivery is unknown, never that a message was accepted.
+export function readOutboxStatuses(ids: string[]): Map<string, TelegramOutboxStatus> {
+  const statuses = new Map<string, TelegramOutboxStatus>();
+  const path = getTelegramOutboxDbPath();
+  if (!ids.length || !existsSync(path)) return statuses;
+  const db = new Database(path, { readonly: true });
+  try {
+    const lookup = db.prepare<[string], { status: TelegramOutboxStatus }>(
+      "SELECT status FROM telegram_outbox WHERE id = ?");
+    for (const id of ids) {
+      const row = lookup.get(id);
+      if (row) statuses.set(id, row.status);
+    }
+    return statuses;
+  } finally { db.close(); }
+}
+
 export interface ITelegramOutboxMessage {
   id: string;
   chatId: string;
@@ -193,7 +211,7 @@ export class TelegramOutboxService {
         .prepare(
           `SELECT id FROM telegram_outbox
            WHERE chat_id = ? AND status = 'pending'
-           ORDER BY created_at DESC`
+           ORDER BY created_at DESC, rowid DESC`
         )
         .all(chatId) as Array<{ id: string }>;
 

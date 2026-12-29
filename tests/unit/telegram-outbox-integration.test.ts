@@ -113,6 +113,32 @@ describe("Telegram outbox integration", () => {
     db.close();
   });
 
+  it("keeps a null Telegram retry pending instead of recording a successful delivery", async () => {
+    const service = MessagingService.getInstance();
+    await service.initializeTelegramOutboxAsync();
+    service.stopTelegramOutboxWorker();
+    let attempts = 0;
+    service.registerAdapter(createTelegramAdapter(async () => {
+      if (++attempts === 1) throw new Error("offline");
+      return null;
+    }));
+    const receipt = await service.sendWithReceiptAsync({
+      text: "pending", platform: "telegram", userId: "test", replyToMessageId: null,
+    });
+    expect(receipt.status).toBe("queued");
+    service.startTelegramOutboxWorker(10);
+    const db = new Database(path.join(getBaseDir(), "databases", "telegram-outbox.db"), { readonly: true });
+    try {
+      await vi.waitFor(() => {
+        expect(db.prepare("SELECT status, attempts FROM telegram_outbox WHERE id = ?").get(receipt.id))
+          .toEqual({ status: "pending", attempts: 1 });
+      });
+    } finally {
+      service.stopTelegramOutboxWorker();
+      db.close();
+    }
+  });
+
   it("retries queued telegram messages when adapter becomes available", async () => {
     const service: MessagingService = MessagingService.getInstance();
     await service.initializeTelegramOutboxAsync(10);

@@ -116,6 +116,59 @@ describe("SchedulerService interval scheduling", () => {
 
   //#region interval runtime behavior
 
+  it("defers updates for busy jobs and the two minutes before an enabled schedule", async () => {
+    const now = Date.parse("2026-12-01T10:00:00Z");
+    vi.useFakeTimers({ now });
+    try {
+      const hourly = createIntervalTask({
+        taskId: "hourly", name: "test", every: { hours: 1, minutes: 0 },
+        offsetFromDayStart: { hours: 0, minutes: 3 },
+      });
+      await scheduler.addTaskAsync(hourly);
+      expect(scheduler.shouldDeferUpdate(now)).toBe(false);
+      expect(scheduler.shouldDeferUpdate(now + 60000)).toBe(true);
+      await scheduler.setTaskEnabledAsync(hourly.taskId, false);
+      expect(scheduler.shouldDeferUpdate(now + 60000)).toBe(false);
+      const once = createIntervalTask({ taskId: "once", name: "test" });
+      once.schedule = {
+        type: "once", timezone: "UTC", runAt: new Date(now + 1000).toISOString(),
+        offsetFromDayStart: { hours: 0, minutes: 0 },
+      };
+      await scheduler.addTaskAsync(once);
+      expect(scheduler.shouldDeferUpdate()).toBe(true);
+      const running = Promise.withResolvers<void>();
+      mockExecutor.mockReturnValueOnce(running.promise);
+      await vi.advanceTimersByTimeAsync(1001);
+      expect(scheduler.shouldDeferUpdate()).toBe(true);
+      running.resolve();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for the whole 30 days and cancels a rearmed one-time reminder", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-01T10:00:00Z") });
+    const delay = 30 * 24 * 60 * 60 * 1000;
+    try {
+      for (const taskId of ["long-delay", "cancel-later"]) {
+        const task = createIntervalTask({ taskId, name: taskId });
+        task.schedule = {
+          type: "once", timezone: "UTC", runAt: new Date(Date.now() + delay).toISOString(),
+          offsetFromDayStart: { hours: 0, minutes: 0 },
+        };
+        await scheduler.addTaskAsync(task);
+      }
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(mockExecutor).not.toHaveBeenCalled();
+      await scheduler.removeTaskAsync("cancel-later");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mockExecutor).toHaveBeenCalledTimes(1);
+      expect(mockExecutor.mock.calls[0][0].taskId).toBe("long-delay");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("interval runtime behavior for interval tasks", () => {
     it("should schedule first run from day-start offset rather than creation time", async () => {
       vi.useFakeTimers({ now: Date.parse("2026-12-20T20:29:59.652Z") });

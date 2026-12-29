@@ -11,6 +11,10 @@ import { ChatNotFoundError, extractErrorMessage } from "../utils/error.js";
 
 //#region Interfaces
 
+export type MessageReceipt =
+  | { status: "dispatched" | "queued"; id: string }
+  | { status: "failed"; id: null };
+
 export interface IPlatformAdapter {
   platform: MessagePlatform;
   sendMessageAsync(message: IOutgoingMessage): Promise<string | null>;
@@ -67,6 +71,10 @@ export class MessagingService {
   }
 
   public async sendMessageAsync(message: IOutgoingMessage): Promise<string | null> {
+    return (await this.sendWithReceiptAsync(message)).id;
+  }
+
+  public async sendWithReceiptAsync(message: IOutgoingMessage): Promise<MessageReceipt> {
     const adapter: IPlatformAdapter | undefined = this._adapters.get(message.platform);
 
     if (!adapter) {
@@ -96,7 +104,7 @@ export class MessagingService {
           queuedId,
         });
 
-        return queuedId;
+        return { status: "queued", id: queuedId };
       }
 
       throw error;
@@ -108,7 +116,7 @@ export class MessagingService {
       messageId,
     });
 
-    return messageId;
+    return messageId === null ? { status: "failed", id: null } : { status: "dispatched", id: messageId };
   }
 
   public async initializeTelegramOutboxAsync(maxPendingPerChat?: number): Promise<void> {
@@ -154,13 +162,14 @@ export class MessagingService {
       const dueMessages: ITelegramOutboxMessage[] = this._telegramOutboxService.getDuePendingMessages(20);
       for (const queuedMessage of dueMessages) {
         try {
-          await adapter.sendMessageAsync({
+          const receipt = await adapter.sendMessageAsync({
             text: queuedMessage.message,
             platform: "telegram",
             userId: queuedMessage.chatId,
             replyToMessageId: null,
           });
 
+          if (receipt === null) throw new Error("Telegram did not accept the queued message");
           this._telegramOutboxService.markSent(queuedMessage.id);
           this._safeInfo("Delivered queued Telegram outbox message", {
             queuedId: queuedMessage.id,

@@ -33,6 +33,7 @@ describe("notifySchedulerChannelsWithDedupAsync", () => {
   it("keeps invalid channels isolated and respects opt-outs", async () => {
     const channels: IRegisteredChannel[] = [
       createChannel("telegram", "chat-1"),
+      createChannel("discord", "offline"),
       { ...createChannel("telegram", "opted-out"), receiveNotifications: false },
       createChannel("telegram", "5704031939"),
     ];
@@ -41,13 +42,14 @@ describe("notifySchedulerChannelsWithDedupAsync", () => {
     const logger: ISchedulerNotificationLogger = createLogger();
 
     const deps: ISchedulerNotificationDeps = {
-      hasAdapter: (_platform): boolean => true,
-      sendToChannelAsync: async (platform, channelId, message): Promise<void> => {
+      hasAdapter: platform => platform !== "discord",
+      sendToChannelAsync: async (platform, channelId, message) => {
         sendCalls.push({ platform, channelId, message });
 
         if (platform === "telegram" && channelId === "chat-1") {
           throw new ChatNotFoundError(channelId);
         }
+        return { status: "queued", id: "q1" };
       },
       logger,
     };
@@ -56,7 +58,11 @@ describe("notifySchedulerChannelsWithDedupAsync", () => {
       errorPrefix: "Failed to send",
     };
 
-    expect(await notifySchedulerChannelsWithDedupAsync(channels, "hello", options, deps)).toBe(1);
+    expect(await notifySchedulerChannelsWithDedupAsync(channels, "hello", options, deps)).toEqual([
+      { status: "failed", id: null, target: "telegram:chat-1" },
+      { status: "failed", id: null, target: "discord:offline" },
+      { status: "queued", id: "q1", target: "telegram:5704031939" },
+    ]);
     expect(sendCalls.map(call => call.channelId)).toEqual(["chat-1", "5704031939"]);
 
     const sentToPrimaryChat: number = sendCalls.filter(
@@ -78,8 +84,9 @@ describe("notifySchedulerChannelsWithDedupAsync", () => {
 
     const deps: ISchedulerNotificationDeps = {
       hasAdapter: (_platform): boolean => true,
-      sendToChannelAsync: async (platform, channelId): Promise<void> => {
+      sendToChannelAsync: async (platform, channelId) => {
         sendCalls.push({ platform, channelId });
+        return { status: "dispatched", id: "1" };
       },
       logger: createLogger(),
     };

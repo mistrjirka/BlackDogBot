@@ -4,6 +4,8 @@ import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { linkSafeEnd, shortenForDisplay } from "../utils/text-window.js";
+import type { ScheduledReceipt } from "../utils/scheduler-notifications.js";
+import { readOutboxStatuses } from "./telegram-outbox.service.js";
 import { getBaseDir } from "../utils/paths.js";
 import { countTokens } from "../utils/token-tracker.js";
 import { redactSensitiveData } from "../utils/log-redaction.js";
@@ -29,7 +31,15 @@ function journalPath(taskId: string) {
   return path.join(getBaseDir(), "timed-history", key + ".sqlite");
 }
 
-type Delivery = "historical" | "silent" | "pending" | "dispatched" | "failed" | "incomplete";
+type Delivery = "historical" | "silent" | "pending" | "dispatched" | "queued" | "partial" | "failed" | "incomplete";
+
+function deliveryStatus(statuses: ScheduledReceipt["status"][]): Delivery {
+  if (statuses.includes("dispatched")) {
+    return statuses.every(s => s === "dispatched") ? "dispatched" : "partial";
+  }
+  return statuses.includes("queued") ? "queued" : "failed";
+}
+
 interface Run {
   id: number;
   activation: string;
@@ -41,6 +51,7 @@ interface Run {
 export class TaskHistory {
   private readonly db: Database.Database;
   private readonly id: number | null;
+  private readonly checkpoint: number;
   readonly activation: string;
 
   constructor(taskId: string, activation: string, dryRun: boolean) {
@@ -52,13 +63,21 @@ export class TaskHistory {
       CREATE TABLE IF NOT EXISTS runs (
         id INTEGER PRIMARY KEY, activation TEXT NOT NULL, finish TEXT, delivery TEXT
       );
+      CREATE TABLE IF NOT EXISTS deliveries (
+        run INTEGER NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, outbox_id TEXT,
+        PRIMARY KEY (run, target)
+      );
+      CREATE INDEX IF NOT EXISTS queued_deliveries ON deliveries(outbox_id) WHERE status = 'queued';
       CREATE TABLE IF NOT EXISTS steps (
         run INTEGER NOT NULL, step INTEGER NOT NULL, calls TEXT NOT NULL,
         PRIMARY KEY (run, step)
       );
     `);
-    const previous = this.db.prepare("SELECT id FROM runs WHERE finish IS NOT NULL AND delivery != 'incomplete' ORDER BY id DESC LIMIT 1").pluck().get();
-    const status = previous ? `Continue after completed run #${previous}. Compare with its recorded findings.`
+    this.reconcileDeliveries();
+    this.checkpoint = Number(this.db.prepare(
+      "SELECT id FROM runs WHERE finish IS NOT NULL AND delivery IN ('dispatched','silent','historical') ORDER BY id DESC LIMIT 1"
+    ).pluck().get() ?? 0);
+    const status = this.checkpoint ? `Continue after completed run #${this.checkpoint}. Compare with its recorded findings.`
       : "No completed runs yet.";
     this.activation = activation + "\n" + status;
     this.id = dryRun ? null : Number(this.db.prepare(
@@ -116,6 +135,40 @@ export class TaskHistory {
       .run(JSON.stringify(value), delivery, this.id);
   }
 
+  recordDelivery(receipts: ScheduledReceipt[]): Delivery {
+    const delivery = deliveryStatus(receipts.map(r => r.status));
+    if (this.id === null) return delivery;
+    this.db.transaction(() => {
+      const insert = this.db.prepare("INSERT INTO deliveries (run, target, status, outbox_id) VALUES (?, ?, ?, ?)");
+      for (const r of receipts) insert.run(this.id, r.target, r.status, r.status === "queued" ? r.id : null);
+      this.db.prepare("UPDATE runs SET delivery = ? WHERE id = ?").run(delivery, this.id);
+    })();
+    return delivery;
+  }
+
+  // Resolve retries before building the comparison prompt. Do not copy
+  // recipient or outbox identifiers to the agent's conversation.
+  private reconcileDeliveries(): void {
+    const queued = this.db.prepare<[], { run: number; outbox_id: string }>(
+      "SELECT run, outbox_id FROM deliveries WHERE status = 'queued'").all();
+    if (!queued.length) return;
+    const statuses = readOutboxStatuses(queued.map(row => row.outbox_id));
+    this.db.transaction(() => {
+      const update = this.db.prepare("UPDATE deliveries SET status = ? WHERE status = 'queued' AND outbox_id = ?");
+      const changed = new Set<number>();
+      for (const row of queued) {
+        const status = statuses.get(row.outbox_id);
+        if (!status || status === "pending") continue;
+        update.run(status === "sent" ? "dispatched" : "failed", row.outbox_id);
+        changed.add(row.run);
+      }
+      const recipients = this.db.prepare<[number], { status: ScheduledReceipt["status"] }>(
+        "SELECT status FROM deliveries WHERE run = ?");
+      const save = this.db.prepare("UPDATE runs SET delivery = ? WHERE id = ?");
+      for (const run of changed) save.run(deliveryStatus(recipients.all(run).map(r => r.status)), run);
+    })();
+  }
+
   /** Present observations as data in the current request. Replaying summaries
    * as assistant replies teaches the model to print fake completion records. */
   context(budget: number, changesOnly = false): string {
@@ -132,17 +185,25 @@ export class TaskHistory {
     const fits = () => countTokens([{ role: "user", content: render() }]) <= budget;
     // Keep the latest accepted alert visible even after many silent checks.
     type Complete = Run & { finish: string };
-    const recent = this.db.prepare<[], Complete>(
-      "SELECT * FROM runs WHERE finish IS NOT NULL ORDER BY id DESC"
+    // For change watchers keep one complete checkpoint, the latest gap
+    // since then and past alerts. Other observations remain in get_run_history.
+    const recent = this.db.prepare<[number, number, number], Complete>(
+      `SELECT * FROM runs WHERE finish IS NOT NULL AND (
+        ? = 0 OR id = ? OR delivery IN ('dispatched', 'queued', 'partial', 'pending')
+        OR id = (SELECT MAX(id) FROM runs WHERE delivery = 'incomplete' AND id > ?)
+        OR id = (SELECT MAX(id) FROM runs WHERE delivery = 'failed' AND
+                 id > COALESCE((SELECT MAX(id) FROM runs WHERE delivery = 'dispatched'), 0))
+      ) ORDER BY id DESC`
     );
     const dispatched = this.db.prepare<[], Complete>(
       "SELECT * FROM runs WHERE delivery = 'dispatched' AND finish IS NOT NULL ORDER BY id DESC LIMIT 1"
     ).get();
     // Stream from the newest id. Sorting the entire journal at every tick grows
     // expensive even when the prompt contains only a few recent observations.
+    const checkpoint = this.checkpoint;
     function* prioritized() {
       let first = true;
-      for (const row of recent.iterate()) {
+      for (const row of recent.iterate(Number(changesOnly), checkpoint, checkpoint)) {
         if (first || row.id !== dispatched?.id) yield row;
         if (first && dispatched && dispatched.id !== row.id) yield dispatched;
         first = false;
@@ -153,11 +214,13 @@ export class TaskHistory {
       const at = row.activation.match(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+Z| \([^)]+\))?/)?.[0];
       const prefix = `Run #${row.id} (${row.delivery}) ${at ? at + " " : ""}`;
       // For change alerts, compare older deliveries with what the user actually
-      // received. Keep the latest private checkpoint and all unsent observations.
+      // received. A queued retry must not be sent again or treated as delivered.
       const sent = row.delivery === "dispatched" && message.length > 0;
-      const compact = changesOnly && sent && records.size > 0;
-      const line = compact ? "Sent: " + message
-        : summary + (sent ? "\nSent: " + message : "");
+      const compact = changesOnly && sent && row.id !== checkpoint;
+      const note = row.delivery === "queued" ? "\nQueued for retry. Do not resend: " + message
+        : row.delivery === "partial" ? "\nOnly some recipients received this. Do not rebroadcast: " + message
+        : sent ? "\nSent: " + message : "";
+      const line = compact ? "Sent: " + message : summary + note;
       const clean = (text: string) => text.replace(/<\/?prior_runs>/gi, "[delimiter]");
       records.set(row.id, prefix + clean(line));
       if (fits()) continue;

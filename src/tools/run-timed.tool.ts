@@ -6,6 +6,7 @@ import { getRunTimedExecutor } from "../executors/run-timed-port.js";
 import { LoggerService } from "../services/logger.service.js";
 import { summarizeJson } from "../utils/json-summarize.js";
 import { extractErrorMessage } from "../utils/error.js";
+import { notifySchedulerChannelsWithDedupAsync, type ScheduledSender, type ScheduledReceipt } from "../utils/scheduler-notifications.js";
 import { generateId } from "../utils/id.js";
 import { createToolWithPrerequisites, type ToolExecuteContext } from "../utils/tool-factory.js";
 import { TOOL_PREREQUISITES } from "../shared/schemas/tool-schemas.js";
@@ -19,7 +20,7 @@ interface IRunTimedInput {
 
 interface ISentMessage {
   text: string;
-  timestamp: string;
+  receipts: ScheduledReceipt[];
 }
 
 interface IRunTimedResult {
@@ -93,13 +94,13 @@ export const runTimedTool = tool({
 
         const traceCollector = new SimpleTraceCollector();
         const sentMessages: ISentMessage[] = [];
-        let messageSender: (message: string) => Promise<string | null>;
+        let messageSender: ScheduledSender;
 
         if (!input.sendToUser) {
           messageSender = async (message: string): Promise<string | null> => {
             sentMessages.push({
               text: message,
-              timestamp: new Date().toISOString(),
+              receipts: [],
             });
             return generateId();
           };
@@ -111,24 +112,16 @@ export const runTimedTool = tool({
           const channelRegistry = ChannelRegistryService.getInstance();
           const notificationChannels = channelRegistry.getNotificationChannels();
 
-          messageSender = async (message: string): Promise<string | null> => {
-            let sent = false;
-            for (const channel of notificationChannels) {
-              try {
-                if (!messagingService.hasAdapter(channel.platform)) {
-                  continue;
-                }
-                const sender = messagingService.createSenderForChat(channel.platform, channel.channelId);
-                if (await sender(message) !== null) sent = true;
-              } catch (sendError) {
-                logger.error(`Failed to send message to ${channel.platform}:${channel.channelId}`, {
-                  error: extractErrorMessage(sendError),
-                });
-              }
-            }
-            if (sent) sentMessages.push({ text: message, timestamp: new Date().toISOString() });
-            else throw new Error("No notification channel accepted the message");
-            return generateId();
+          messageSender = async (message) => {
+            const receipts = await notifySchedulerChannelsWithDedupAsync(
+              notificationChannels, message, { errorPrefix: "Failed to send scheduled message to", taskId: task.taskId }, {
+                hasAdapter: platform => messagingService.hasAdapter(platform),
+                sendToChannelAsync: (platform, userId, text) =>
+                  messagingService.sendWithReceiptAsync({ platform, userId, text, replyToMessageId: null }),
+                logger,
+              });
+            sentMessages.push({ text: message, receipts });
+            return receipts;
           };
         }
 
@@ -228,7 +221,9 @@ function formatResultMarkdown(
   lines.push(`- **Task:** "${taskName}"`);
   lines.push(`- **Task ID:** \`${taskId}\``);
   if (sendMode) {
-    lines.push(`- **Messages:** ${sentMessages.length} sent to notification channels`);
+    const receipts = sentMessages.flatMap(m => m.receipts);
+    const count = (status: ScheduledReceipt["status"]) => receipts.filter(r => r.status === status).length;
+    lines.push(`- **Deliveries:** ${count("dispatched")} sent, ${count("queued")} queued, ${count("failed")} failed`);
   } else {
     lines.push(`- **Messages:** ${sentMessages.length} (dry-run mode, not sent)`);
   }
@@ -272,7 +267,7 @@ function formatResultMarkdown(
   }
 
   if (sentMessages.length > 0) {
-    lines.push(sendMode ? "### Messages (sent to notification channels)" : "### Messages (captured, not sent)");
+    lines.push(sendMode ? "### Notification messages" : "### Messages (captured, not sent)");
     lines.push("");
 
     for (let i = 0; i < sentMessages.length; i++) {

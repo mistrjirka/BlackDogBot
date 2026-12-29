@@ -1,5 +1,5 @@
 import type { IScheduledTask } from "../shared/types/index.js";
-import { generateId } from "../utils/id.js";
+import type { ScheduledReceipt, ScheduledSender } from "../utils/scheduler-notifications.js";
 import { getSafeTimestamp } from "../utils/time.js";
 
 /**
@@ -16,12 +16,12 @@ export interface ICronAgentResult {
  */
 export interface ICronTaskExecutorDeps {
   /** Broadcast a message to all channels that have receiveNotifications=true */
-  broadcastToNotificationChannelsAsync: (message: string) => Promise<void>;
+  broadcastToNotificationChannelsAsync: (message: string) => Promise<ScheduledReceipt[]>;
   broadcastCronMessage: (taskName: string, message: string) => void;
   logInfo: (message: string, meta?: Record<string, unknown>) => void;
   executeTaskAsync: (
     task: IScheduledTask,
-    sender: (msg: string) => Promise<string | null>,
+    sender: ScheduledSender,
   ) => Promise<ICronAgentResult>;
   openJobLogAsync: (key: string, path: string) => Promise<void>;
   closeJobLog: (key: string) => void;
@@ -33,11 +33,10 @@ export async function executeCronTaskAsync(
   task: IScheduledTask,
   deps: ICronTaskExecutorDeps,
 ): Promise<void> {
-  const toolMessageSender = async (message: string): Promise<string | null> => {
+  const toolMessageSender: ScheduledSender = async (message: string) => {
     deps.logInfo(`[Cron:${task.name}] ${message}`, { taskId: task.taskId });
     deps.broadcastCronMessage(task.name, message);
-    await deps.broadcastToNotificationChannelsAsync(message);
-    return generateId();
+    return deps.broadcastToNotificationChannelsAsync(message);
   };
 
   const safeTimestamp: string = getSafeTimestamp();

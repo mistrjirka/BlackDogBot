@@ -15,6 +15,7 @@ import { formatScheduledTask } from "../../src/utils/cron-format.js";
 import { ScheduledRun, scheduledPrompt } from "../../src/agent/scheduled-run.js";
 import { migrateTaskHistory } from "../../src/migrations/task-history.js";
 import { connect } from "@lancedb/lancedb";
+import { TelegramOutboxService } from "../../src/services/telegram-outbox.service.js";
 import { TaskHistory } from "../../src/services/task-history.js";
 import { ConfigService } from "../../src/services/config.service.js";
 import { AiProviderService } from "../../src/services/ai-provider.service.js";
@@ -374,6 +375,82 @@ describe("Scheduled task chat", () => {
       await run.complete(send);
       expect(send).toHaveBeenCalledExactlyOnceWith("changed");
     } finally { run.history.close(); }
+  });
+
+  it("keeps the last private checkpoint, unresolved gap and sent text without replaying silent recaps", () => {
+    const save = (summary: string, delivery: "dispatched" | "silent" | "incomplete") => {
+      const h = new TaskHistory(task.taskId, "check", false);
+      h.finish({ ...(delivery === "dispatched" ? alert : silent), summary }, delivery);
+      h.close();
+    };
+    save("old recap", "dispatched");
+    save("earlier stable", "silent");
+    save("previous gap", "incomplete");
+    save("latest complete checkpoint", "silent");
+    save("latest gap", "incomplete");
+    const h = new TaskHistory(task.taskId, "next", true);
+    try {
+      expect(h.activation).toContain("after completed run #4");
+      const context = h.context(10000, true);
+      expect(context).toContain("Sent: changed");
+      expect(context).toContain("latest complete checkpoint");
+      expect(context).toContain("latest gap");
+      expect(context).not.toMatch(/old recap|earlier stable|previous gap/);
+      expect(h.read(undefined, 2).page).toContain("earlier stable");
+      expect(h.context(10000, false)).toContain("previous gap");
+    } finally { h.close(); }
+  });
+
+  it.each(["sent", "dropped", "failed"] as const)("reconciles Telegram %s after reopening history", async outcome => {
+    const outbox = TelegramOutboxService.getInstance();
+    await outbox.initializeAsync(1);
+    try {
+      const id = outbox.enqueuePendingMessage("first", "changed", "offline");
+      const run = new ScheduledRun(task, "check", 5000, false);
+      run.finish = alert;
+      try {
+        await run.complete(async () => [{ target: "telegram:first", status: "queued", id }]);
+      } finally { run.history.close(); }
+      const pending = new TaskHistory(task.taskId, "next", true);
+      try {
+        expect(pending.read(undefined, 1).delivery).toBe("queued");
+        expect(pending.context(5000, true)).not.toContain("Sent:");
+        expect(pending.context(5000, true)).not.toContain(id);
+        expect(pending.activation).toContain("No completed runs");
+      } finally { pending.close(); }
+      if (outcome === "sent") outbox.markSent(id);
+      if (outcome === "dropped") outbox.enqueuePendingMessage("first", "new", "offline");
+      if (outcome === "failed") outbox.markPermanentFailed(id, "unavailable");
+      const next = new TaskHistory(task.taskId, "later", true);
+      try {
+        expect(next.read(undefined, 1).delivery).toBe(outcome === "sent" ? "dispatched" : "failed");
+        expect(next.context(5000, true).includes("Sent: changed")).toBe(outcome === "sent");
+      } finally { next.close(); }
+    } finally { outbox.close(); }
+  });
+
+  it("only confirms a complete broadcast after all recipients have accepted it", async () => {
+    const outbox = TelegramOutboxService.getInstance();
+    await outbox.initializeAsync();
+    try {
+      const id = outbox.enqueuePendingMessage("second", "changed", "offline");
+      const run = new ScheduledRun(task, "check", 5000, false);
+      run.finish = alert;
+      try {
+        await run.complete(async () => [
+          { target: "telegram:first", status: "dispatched", id: "1" },
+          { target: "telegram:second", status: "queued", id },
+        ]);
+      } finally { run.history.close(); }
+      const partial = new TaskHistory(task.taskId, "next", true);
+      try {
+        expect(partial.read(undefined, 1).delivery).toBe("partial");
+        expect(partial.context(5000, true)).not.toContain("Sent:");
+      } finally { partial.close(); }
+      outbox.markSent(id);
+      const next = new TaskHistory(task.taskId, "later", true);
+      try { expect(next.read(undefined, 1).delivery).toBe("dispatched"); } finally { next.close(); }
+    } finally { outbox.close(); }
   });
 
   it("compares older dispatches using public text while preserving private history", () => {

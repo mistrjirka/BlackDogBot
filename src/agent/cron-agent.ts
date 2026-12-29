@@ -4,7 +4,7 @@ import type { ToolSet, LanguageModel } from "ai";
 import type { Tool } from "ai";
 
 import { canonicalToolCatalog, conciseToolDescriptions } from "./tool-descriptions.js";
-import { buildScheduledToolGuidance } from "./web-research-routing.js";
+import { buildScheduledToolGuidance, scheduledResearchReminder } from "./web-research-routing.js";
 import { ScheduledRun, scheduledPrompt } from "./scheduled-run.js";
 import { BaseAgentBase } from "./base-agent.js";
 import type { IAgentResult, IToolCallSummary } from "./base-agent.js";
@@ -29,7 +29,7 @@ import {
 } from "../tools/index.js";
 import { createAgentBaseToolSet, wrapCreateTableTool } from "./tool-assembly.js";
 import type { ICreateTableRebuildInfo } from "../shared/types/tool-rebuild.types.js";
-import type { MessageSender } from "../tools/index.js";
+import type { ScheduledSender } from "../utils/scheduler-notifications.js";
 import { StatusService } from "../services/status.service.js";
 import { buildPerTableToolsAsync, buildUpdateTableToolsAsync } from "../utils/per-table-tools.js";
 import { redactSensitiveData } from "../utils/log-redaction.js";
@@ -67,7 +67,7 @@ export class CronAgent extends BaseAgentBase {
 
   public async executeTaskAsync(
     task: IScheduledTask,
-    messageSender: MessageSender,
+    messageSender: ScheduledSender,
     options: ScheduledRunOptions = {},
   ): Promise<IAgentResult> {
     // Serialize task executions to prevent concurrent corruption of shared state
@@ -100,7 +100,7 @@ export class CronAgent extends BaseAgentBase {
 
   private async _executeTaskInnerAsync(
     task: IScheduledTask,
-    messageSender: MessageSender,
+    messageSender: ScheduledSender,
     run: ScheduledRun,
   ): Promise<IAgentResult> {
     // Reset stale compaction flag from any previous task execution.
@@ -127,7 +127,6 @@ export class CronAgent extends BaseAgentBase {
 
     const resolveToolsAsync = async (): Promise<ToolSet> => this._resolveTools(
       task.tools.filter(name => !["send_message", "get_previous_message", "finish_task", "get_run_history"].includes(name)),
-      messageSender,
       run,
       (info: ICreateTableRebuildInfo): void => {
         pendingRebuild = info;
@@ -202,9 +201,10 @@ export class CronAgent extends BaseAgentBase {
       }
     };
 
+    const reminder = scheduledResearchReminder(Object.keys(tools));
     const build = (available: ToolSet, firstStepTools?: string[]): void => this._buildAgent(
       model, instructionsFor(available), available,
-      { firstStepTools, onStepAsync, shouldTerminateRun: () => pendingRebuild !== null || run.shouldStop },
+      { firstStepTools, onStepAsync, stepGuidance: available === tools ? reminder : undefined, shouldTerminateRun: () => pendingRebuild !== null || run.shouldStop },
     );
     build(tools, task.requireAnyResultFrom);
 
@@ -280,7 +280,6 @@ export class CronAgent extends BaseAgentBase {
 
   private async _resolveTools(
     toolNames: string[],
-    messageSender: MessageSender,
     run: ScheduledRun,
     onCreateTableRebuild?: (info: ICreateTableRebuildInfo) => void,
   ): Promise<ToolSet> {
@@ -288,7 +287,8 @@ export class CronAgent extends BaseAgentBase {
     const supportsVision: boolean = AiProviderService.getInstance().getSupportsVision();
 
     const availableTools: Record<string, Tool> = {
-      ...createAgentBaseToolSet(messageSender, readTracker),
+      // Scheduled notifications must go through finish_task and its delivery journal.
+      ...createAgentBaseToolSet(async () => null, readTracker),
       create_table: wrapCreateTableTool(createTableTool, onCreateTableRebuild),
       inspect_variable: createInspectVariableTool(() => this._currentVariableStore),
       verify_claim_evidence: createVerifyClaimEvidenceTool(() => this._currentVariableStore),

@@ -1,5 +1,6 @@
 import { existsSync as webExists, readFileSync as readWebFile } from "node:fs";
 import "./env.js";
+import { startUpdateDrain } from "./utils/update-drain.js";
 import { createServer } from "node:http";
 import fs from "node:fs/promises";
 import crypto from "node:crypto";
@@ -289,7 +290,7 @@ async function mainAsync(): Promise<void> {
     message: string,
     errorPrefix: string,
     taskId?: string,
-  ): Promise<number> => {
+  ) => {
     const notificationChannels = channelRegistry.getNotificationChannels();
 
     return notifySchedulerChannelsWithDedupAsync(
@@ -301,10 +302,8 @@ async function mainAsync(): Promise<void> {
       },
       {
         hasAdapter: (platform) => messagingService.hasAdapter(platform),
-        sendToChannelAsync: async (platform, channelId, outgoingMessage): Promise<void> => {
-          const sender = messagingService.createSenderForChat(platform, channelId);
-          if (await sender(outgoingMessage) === null) throw new Error("Channel did not accept the notification");
-        },
+        sendToChannelAsync: (platform, userId, text) =>
+          messagingService.sendWithReceiptAsync({ platform, userId, text, replyToMessageId: null }),
         logger,
       },
     );
@@ -347,7 +346,7 @@ async function mainAsync(): Promise<void> {
 
     schedulerService.setTaskExecutor(async (task: IScheduledTask): Promise<void> => {
       // Helper: broadcast to all channels with receiveNotifications=true
-      const broadcastToNotificationChannelsAsync = async (message: string): Promise<void> => {
+      const broadcastToNotificationChannelsAsync = async (message: string) => {
         const notificationChannels = channelRegistry.getNotificationChannels();
 
         if (notificationChannels.length === 0) {
@@ -358,14 +357,11 @@ async function mainAsync(): Promise<void> {
           );
         }
 
-        const delivered = await notifySchedulerChannelsAsync(
+        return notifySchedulerChannelsAsync(
           message,
           "Failed to send cron message to",
           task.taskId,
         );
-        if (!delivered) {
-          throw new Error("No notification channel accepted the scheduled message");
-        }
       };
 
       await executeCronTaskAsync(task, {
@@ -438,9 +434,15 @@ async function mainAsync(): Promise<void> {
       })
     : undefined;
 
+  const stopDrain = startUpdateDrain(getBaseDir(), () =>
+    MainAgent.getInstance().hasPendingWork() ||
+    (messagingService.hasAdapter("telegram") && TelegramHandler.getInstance().hasPendingWork()) ||
+    (config.scheduler.enabled && schedulerService.shouldDeferUpdate()));
+
   // 11. Graceful shutdown
   const shutdownAsync = async (): Promise<void> => {
     logger.info("Shutdown signal received. Stopping BlackDogBot...");
+    stopDrain();
     stopReleaseNotifications?.();
     skillLoaderService.stopWatching();
 
