@@ -308,6 +308,9 @@ export abstract class BaseAgentBase {
       for (let attempt: number = 1; attempt <= AGENT_EMPTY_RESPONSE_RETRIES + 1; attempt++) {
         // Reset token count so prepareStep doesn't use stale values from a failed attempt
         this._totalInputTokens = 0;
+        this._providerInputTokens = null;
+        this._estimatedInputTokens = 0;
+        this._rawEstimatedInputTokens = 0;
         this._lastPrepareStepEstimatedTokens = null;
 
         let result;
@@ -514,7 +517,8 @@ export abstract class BaseAgentBase {
         let text: string = result.text ?? "";
 
         // Track API-reported token usage
-        const inputTokens = result.totalUsage?.inputTokens ?? result.usage?.inputTokens;
+        // totalUsage sums repeated prompts and can exceed the whole context window.
+        const inputTokens = result.steps?.at(-1)?.usage?.inputTokens ?? result.usage?.inputTokens;
         if (inputTokens !== undefined) {
           this._totalInputTokens = inputTokens;
           this._providerInputTokens = inputTokens ?? null;
@@ -678,6 +682,7 @@ export abstract class BaseAgentBase {
           ? (Object.keys(allTools) as (keyof typeof allTools)[])
           : (baseToolNames as (keyof typeof allTools)[]);
 
+        self._providerInputTokens = steps.at(-1)?.usage?.inputTokens ?? null;
         // Notify about completed previous step before doing anything else
         if (stepNumber > 0 && onStepAsync) {
           const toolCalls: IToolCallSummary[] = extractLastAssistantToolCalls(messages);

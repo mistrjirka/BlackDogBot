@@ -127,13 +127,24 @@ export class TaskHistory {
     };
     const fits = () => countTokens([{ role: "user", content: render() }]) <= budget;
     // Keep the latest accepted alert visible even after many silent checks.
-    const rows = this.db.prepare<[], Run & { finish: string }>(
-      `SELECT * FROM runs WHERE finish IS NOT NULL
-       ORDER BY CASE WHEN id = (SELECT max(id) FROM runs WHERE finish IS NOT NULL) THEN 0
-                     WHEN id = (SELECT max(id) FROM runs WHERE delivery = 'dispatched') THEN 1
-                     ELSE 2 END, id DESC`
+    type Complete = Run & { finish: string };
+    const recent = this.db.prepare<[], Complete>(
+      "SELECT * FROM runs WHERE finish IS NOT NULL ORDER BY id DESC"
     );
-    for (const row of rows.iterate()) {
+    const dispatched = this.db.prepare<[], Complete>(
+      "SELECT * FROM runs WHERE delivery = 'dispatched' AND finish IS NOT NULL ORDER BY id DESC LIMIT 1"
+    ).get();
+    // Stream from the newest id. Sorting the entire journal at every tick grows
+    // expensive even when the prompt contains only a few recent observations.
+    function* prioritized() {
+      let first = true;
+      for (const row of recent.iterate()) {
+        if (first || row.id !== dispatched?.id) yield row;
+        if (first && dispatched && dispatched.id !== row.id) yield dispatched;
+        first = false;
+      }
+    }
+    for (const row of prioritized()) {
       const { summary, message } = parseFinish(row.finish);
       const at = row.activation.match(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+Z| \([^)]+\))?/)?.[0];
       const prefix = `Run #${row.id} (${row.delivery}) ${at ? at + " " : ""}`;
@@ -141,7 +152,7 @@ export class TaskHistory {
       const clean = (text: string) => text.replace(/<\/?prior_runs>/gi, "[delimiter]");
       records.set(row.id, prefix + clean(line));
       if (fits()) continue;
-      if (records.size === 1 || row.delivery === "dispatched") {
+      if (records.size === 1 || row.id === dispatched?.id) {
         let excerpt = clean(summary).slice(0, 4000);
         while (excerpt.length) {
           records.set(row.id, prefix + excerpt + " [details omitted]");
@@ -151,7 +162,7 @@ export class TaskHistory {
         if (excerpt) continue;
       }
       records.delete(row.id);
-      if (row.delivery !== "dispatched" || !records.size) break;
+      if (row.id !== dispatched?.id || !records.size) break;
     }
     return records.size ? render() : "";
   }

@@ -131,6 +131,25 @@ describe("Scheduled task chat", () => {
     again.close();
   });
 
+  it("retains the last dispatch across silent runs, without injecting old assistant replies", () => {
+    for (let i = 0; i < 10; i++) {
+      const h = new TaskHistory(task.taskId, "check", false);
+      try {
+        if (i === 0) h.finish(alert, "dispatched");
+        else h.finish({ ...silent, summary: "Check " + i + " observation".repeat(40) }, "silent");
+      } finally { h.close(); }
+    }
+    const h = new TaskHistory(task.taskId, "preview", true);
+    try {
+      const data = h.context(170);
+      expect(data).toContain("Sent: changed");
+      expect(data).toContain("Check 9");
+      expect(data).not.toContain("Check 1 ");
+      expect(countTokens([{ role: "user", content: data }])).toBeLessThanOrEqual(170);
+      expect(h.context(10000).match(/Sent: changed/g)).toHaveLength(1);
+    } finally { h.close(); }
+  });
+
   it("keeps the underlying result after the live variable expires without injecting it into a later prompt", () => {
     const run = new ScheduledRun(task, "start", 10000, false);
     const stub = run.variables.maybeCapture("probe", "detail-only", true);
@@ -265,6 +284,7 @@ describe("Scheduled task chat", () => {
     expect(probe).toHaveBeenCalledTimes(1);
     const attempts = model.doGenerateCalls;
     expect(attempts).toHaveLength(4);
+    expect(CronAgent.getInstance()["_providerInputTokens"]).toBe(250);
     for (const attempt of attempts.slice(0, 2)) {
       expect(attempt.tools?.map(t => t.name)).toEqual([name]);
       expect(attempt.toolChoice?.type).toBe("required");
@@ -305,6 +325,7 @@ describe("Scheduled task chat", () => {
     expect((await exec()).text).toBe("stable");
     expect(send).not.toHaveBeenCalled();
     expect((await exec()).stepsCount).toBe(2);
+    expect(CronAgent.getInstance()["_providerInputTokens"]).toBe(250);
     expect(send.mock.calls).toEqual([["changed"]]);
     expect(calls).toBe(3);
     expect(compact).toHaveBeenCalledTimes(1);
