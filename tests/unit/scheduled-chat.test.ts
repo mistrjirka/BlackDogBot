@@ -8,6 +8,7 @@ import { scheduledTaskSchema } from "../../src/shared/schemas/cron.schemas.js";
 import { MockLanguageModelV4 } from "ai/test";
 import { writeTestConfigAsync } from "../helpers/test-config.js";
 import { CronAgent } from "../../src/agent/cron-agent.js";
+import { alertSchema, formatAlert, formatTaskProblem, usesAlertItems } from "../../src/agent/scheduled-alert.js";
 import { ScheduledRun } from "../../src/agent/scheduled-run.js";
 import { migrateTaskHistory } from "../../src/migrations/task-history.js";
 import { connect } from "@lancedb/lancedb";
@@ -177,6 +178,64 @@ describe("Scheduled task chat", () => {
     expect(prompt).not.toContain("hello");
     expect(h.read(undefined, 1).page).toContain("hello");
     h.close();
+  });
+
+  it("formats changes once and records exactly the public message in history", async () => {
+    const watcher = { ...task, tools: ["mcp.searxng.web_url_read", "finish_task"] };
+    const run = new ScheduledRun(watcher, "start", 10000, false);
+    const sender = vi.fn().mockResolvedValue("accepted");
+    try {
+      const finish = run.tools().finish_task.execute!;
+      const options = { toolCallId: "done", messages: [] };
+      await expect(finish(alert, options)).resolves.toHaveProperty("error");
+      expect(run.finish).toBeUndefined();
+      await finish({ ...alert, message: "Sleeper deals", items: [
+        { text: "€95 → €70", source: "Aurora", when: "09:00", url: "https://rail.example/1" },
+        { text: "€99 → €75", source: "NightJet", url: "https://rail.example/2" },
+      ] }, options);
+      const result = await run.complete(sender);
+      const rendered = "**Sleeper deals**\n\n- [Aurora](https://rail.example/1) · 09:00 · €95 → €70\n- [NightJet](https://rail.example/2) · €99 → €75";
+      expect(sender).toHaveBeenCalledExactlyOnceWith(rendered);
+      expect(result.text).toBe("private");
+      expect(run.history.context(10000)).toContain("Sent: " + rendered);
+      await expect(run.complete(sender)).rejects.toThrow("already completed");
+    } finally { run.history.close(); }
+  });
+
+  it("discards stray items on silent checks and preserves free-form reports and reminders", async () => {
+    const web = { ...task, tools: ["fetch_rss", "send_message"] };
+    const run = new ScheduledRun(web, "start", 0, true);
+    const send = vi.fn();
+    try {
+      expect(run.structuredAlert).toBe(true);
+      await run.tools().finish_task.execute!({ ...silent, items: [{ text: "stray" }] }, { toolCallId: "id", messages: [] });
+      await run.complete(send);
+      expect(send).not.toHaveBeenCalled();
+      expect(run.finish).toEqual(silent);
+      expect(usesAlertItems({ ...web, notifyUser: true })).toBe(false);
+      expect(usesAlertItems({ ...web, schedule: { type: "once", runAt: task.createdAt,
+        timezone: "UTC", offsetFromDayStart: { hours: 0, minutes: 0 } } })).toBe(false);
+    } finally { run.history.close(); }
+  });
+
+  it("keeps alert fields on one line and rejects unsafe source links", () => {
+    expect(alertSchema.safeParse({ ...alert, items: [{ text: "New https://example.org", url: "https://example.org" }] }).success).toBe(false);
+    for (const url of ["javascript:alert(1)", "https://user:pass@bad.example", "https://a.example/\n- injected"]) {
+      expect(alertSchema.safeParse({ ...alert, items: [{ text: "A", url }] }).success).toBe(false);
+    }
+    const rendered = formatAlert("One\nchange", [{ text: "a\n- b", source: "A]B", url: "https://example.org/a(b)" }]);
+    expect(rendered.split("\n")).toHaveLength(3);
+    expect(rendered).toContain("[A\\]B](https://example.org/a%28b%29)");
+    expect(rendered).toContain("a - b");
+  });
+
+  it("shows a compact local failure without dumping task ids or code blocks", () => {
+    const problem = formatTaskProblem({ ...task, taskId: "internal-id", schedule: { ...task.schedule, timezone: "Europe/Prague" } },
+      "failed", "Scheduled task ended without finish_task", new Date("2026-12-29T09:45:28Z"));
+    expect(problem).toContain("**Monitor**");
+    expect(problem).toContain("10:45");
+    expect(problem).toContain("stopped before submitting");
+    expect(problem).not.toMatch(/internal-id|finish_task|```/);
   });
 
   it("requires a valid terminal decision and blocks unauthorized messages", async () => {

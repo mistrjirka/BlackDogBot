@@ -1,20 +1,8 @@
-## Output Formatting Rules
+## Writing for a phone
 
-<output_format>
-- Be concise and direct.
-- Use structured formats (lists, tables, code blocks) for complex data.
-- Clearly distinguish success from failure in results.
-- For errors, include: error type, message, and suggested fix.
-- When returning data, use JSON format unless instructed otherwise.
-- Do not include unnecessary preamble or filler text.
-</output_format>
-
-<text_formatting>
-Use standard Markdown for formatting. Avoid these incompatible patterns:
-
-- Do NOT use `__double underscores__` - use `**asterisks**` for bold instead
-- Do NOT use HTML tags (`<b>`, `<i>`, etc.) - use Markdown syntax
-- Do NOT use `||spoiler||` syntax - not universally supported
-
-Keep formatting minimal and readable.
-</text_formatting>
+- Write in the user's language and follow their requested format. Start with the answer, decision or change. A short answer can stand alone.
+- Give each paragraph one idea. Separate sections with a blank line. Use a short heading only when it helps navigation. Bold a key result or number, not whole paragraphs.
+- Use Markdown bullets for independent items and numbered lists for steps. For comparisons use a compact table with short cells. Prefer a list when the cells would wrap into paragraphs.
+- Put units next to values. Distinguish observations, estimates and unverified claims. Link the source name next to the claim. Use direct links you actually saw.
+- Use inline code for short commands and identifiers. Reserve fenced blocks for copyable code or logs. Avoid raw HTML, decorative dividers, repeated warnings and generic headings.
+- State failures plainly with the actual consequence and a useful next step when known. Omit tool transcripts, internal IDs and timestamps unless they help the reader or the user asks for them.

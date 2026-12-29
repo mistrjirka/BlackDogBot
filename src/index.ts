@@ -23,6 +23,7 @@ import { ChannelRegistryService } from "./services/channel-registry.service.js";
 import { McpRegistryService } from "./services/mcp-registry.service.js";
 import { McpService } from "./services/mcp.service.js";
 import * as toolRegistry from "./helpers/tool-registry.js";
+import { formatTaskProblem } from "./agent/scheduled-alert.js";
 import { CronAgent } from "./agent/cron-agent.js";
 import { MainAgent } from "./agent/main-agent.js";
 import { BrainInterfaceService } from "./brain-interface/service.js";
@@ -381,12 +382,7 @@ async function mainAsync(): Promise<void> {
     });
 
     schedulerService.setOnTaskFailure(async (task, error) => {
-      const timestamp = new Date().toISOString();
-      const message =
-        `❌ **Task Failed**: \`${task.name}\`\n\n` +
-        `**Time:** ${timestamp}\n` +
-        `**Task ID:** \`${task.taskId}\`\n\n` +
-        `**Error:**\n\`\`\`\n${error}\n\`\`\``;
+      const message = formatTaskProblem(task, "failed", error);
 
       await notifySchedulerChannelsAsync(
         message,
@@ -396,12 +392,7 @@ async function mainAsync(): Promise<void> {
     });
 
     schedulerService.setOnTaskSkipped(async (task, reason) => {
-      const timestamp: string = new Date().toISOString();
-      const message: string =
-        `**Task Skipped**: \`${task.name}\`\n\n` +
-        `**Time:** ${timestamp}\n` +
-        `**Task ID:** \`${task.taskId}\`\n\n` +
-        `**Reason:** ${reason}`;
+      const message = formatTaskProblem(task, "skipped", reason);
 
       await notifySchedulerChannelsAsync(
         message,

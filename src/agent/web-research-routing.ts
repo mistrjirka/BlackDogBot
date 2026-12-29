@@ -1,3 +1,7 @@
+export function hasWebResearchTools(toolNames: readonly string[]): boolean {
+  return toolNames.some(name => name === "searxng" || /^mcp\.(searxng|stealth|scrapling|playwright)\./.test(name));
+}
+
 /** Use the final tool names exposed to this invocation, including legacy schedule aliases. */
 export function buildWebResearchRoutingInstruction(toolNames: readonly string[]): string {
   const available = new Set(toolNames);
@@ -55,7 +59,7 @@ export function buildScheduledToolGuidance(toolNames: readonly string[]): string
     advice.push("When specialized instructions may help, call `list_skills`, then call `load_skill` with an exact returned name.");
     if (toolNames.includes("get_skill_file")) advice.push("Use `get_skill_file` for referenced resources.");
   }
-  if (toolNames.some(name => name === "searxng" || /^mcp\.(searxng|stealth|scrapling|playwright)\./.test(name))) {
+  if (hasWebResearchTools(toolNames)) {
     advice.push(buildWebResearchRoutingInstruction(toolNames));
   }
   return advice.join("\n");

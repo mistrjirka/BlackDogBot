@@ -212,21 +212,20 @@ export function preprocessThinkTags(text: string): string {
     .replace(/\n<channel\|>/g, "");
 }
 
-/** Return native Telegram Markdown for table-bearing messages within the rich text limit. */
+/** Use native Telegram blocks for structured answers. Keep ordinary replies lightweight. */
 export function getTelegramRichMarkdown(markdown: string): string | null {
   const prepared = preprocessThinkTags(markdown);
-  // The source length is a conservative bound on the parsed text length.
-  if (!prepared.trim() || prepared.length > 32_768) {
-    return null;
-  }
+  if (!prepared.trim() || prepared.length > 32_768) return null;
 
-  let hasTable = false;
-  marked.walkTokens(marked.lexer(prepared, { gfm: true }), (token): void => {
-    if (token.type === "table") {
-      hasTable = true;
-    }
+  let structured = false;
+  let unsupported = false;
+  marked.walkTokens(marked.lexer(prepared), (token): void => {
+    if (["heading", "list", "blockquote", "table"].includes(token.type)) structured = true;
+    // Rich Telegram Markdown also understands buttons, embeds and media. Do
+    // not opt arbitrary model-provided HTML or image blocks into that path.
+    if (["html", "image", "spoiler"].includes(token.type)) unsupported = true;
   });
-  return hasTable ? prepared : null;
+  return structured && !unsupported ? prepared : null;
 }
 
 export function markdownToTelegramHtml(markdown: string): string {

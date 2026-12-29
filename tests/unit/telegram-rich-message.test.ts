@@ -40,6 +40,30 @@ describe("getTelegramRichMarkdown", () => {
 });
 
 describe("TelegramAdapter rich tables", () => {
+  it.each(["## Next steps\n\n1. Check\n2. Save", "- One\n- Two", "> Quoted source"])("routes structured replies through native rich output", async text => {
+    const { adapter, rich, plain } = setup();
+    await adapter.sendMessageAsync(outgoing(text, "19"));
+    expect(rich).toHaveBeenCalledExactlyOnceWith("123", { markdown: text }, {
+      reply_parameters: { message_id: 19, allow_sending_without_reply: true },
+    });
+    expect(plain).not.toHaveBeenCalled();
+  });
+
+  it("does not turn model-produced embeds or HTML into native media", () => {
+    expect(getTelegramRichMarkdown("## A\n\n![photo](https://img.example/p)")).toBeNull();
+    expect(getTelegramRichMarkdown("- item\n\n<tg-button>Click</tg-button>")).toBeNull();
+    expect(getTelegramRichMarkdown("## A\n\n||hidden||")).toBeNull();
+  });
+
+  it("keeps labels and destination links when Telegram rejects the rich alert", async () => {
+    const { adapter, rich, plain } = setup();
+    rich.mockRejectedValueOnce(rejection(400, "Unsupported rich content"));
+    await adapter.sendMessageAsync(outgoing("**Trains**\n\n- [Rail](https://rail.example/a) · €90 → €70"));
+    expect(plain).toHaveBeenCalledOnce();
+    expect(plain.mock.calls[0][1]).toContain('href="https://rail.example/a"');
+    expect(plain.mock.calls[0][1]).toContain("€90 → €70");
+  });
+
   it("sends native rich Markdown with the original reply target", async () => {
     const { adapter, rich, plain } = setup();
     expect(await adapter.sendMessageAsync(outgoing(table, "42"))).toBe("1");
