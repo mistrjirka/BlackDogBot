@@ -11,7 +11,7 @@ export function usesAlertItems(task: IScheduledTask): boolean {
 
 function isSourceLink(raw: string): boolean {
   if (!raw) return true;
-  if (!/^https?:\/\//i.test(raw) || /[\s<>\\]/.test(raw)) return false;
+  if (!/^https?:\/\/[^/?#]/i.test(raw) || /[\s<>\\]/.test(raw)) return false;
   try {
     const url = new URL(raw);
     return !url.username && !url.password;
@@ -25,13 +25,14 @@ function plainField(max: number, min = 0) {
 }
 
 export const alertSchema = finishSchema.extend({
-  message: plainField(120).describe("Topic and count in 2–6 words or a shared caveat. No individual results. Empty when silent."),
+  message: plainField(120).describe("Short topic OR the requested shared caveat. No results or claims of verification. Empty when silent."),
   items: z.array(z.object({
-    text: plainField(320, 1).describe("One brief change. Show old → new with units when helpful. Label uncertain claims. Omit links, source, date and repeated context."),
-    source: plainField(64).optional().describe("Short link label such as publisher, listing title or seller."),
+    text: plainField(200, 1).describe("One new fact or attributed claim from ONE source. No recap, links or verification labels. Show old → new with units when helpful."),
+    basis: z.enum(["direct", "snippet", "indirect"]).describe("direct = read the actual content, including a feed. snippet = search preview only. indirect = secondhand claim. Reading a report does not verify its claims."),
+    source: plainField(64).optional().describe("Name only the linked publisher, account, listing or seller."),
     when: plainField(48).optional().describe("Only a requested or relevant event time. No scan time."),
-    url: z.string().trim().refine(isSourceLink, "Use a direct HTTP(S) URL from evidence or leave empty.").optional()
-      .describe("Direct source URL from this run. Omit only if unavailable."),
+    url: z.string().trim().refine(isSourceLink, "Use a direct HTTP(S) URL from evidence or leave empty.")
+      .describe("Exact URL for this item from this run, even for search snippets. Empty string only when no URL exists. Never invent one."),
   })).optional().describe("When notifying, supply one item per change. Omit when silent."),
 });
 
@@ -46,7 +47,8 @@ export function formatAlert(lead: string, items: NonNullable<z.infer<typeof aler
     const url = item.url ? new URL(item.url) : undefined;
     const link = url ? url.href.replace(/\(/g, "%28").replace(/\)/g, "%29") : "";
     const source = url ? `[${name || literal(url.hostname)}](${link})` : name;
-    return "- " + [source, literal(item.when ?? ""), literal(item.text)].filter(Boolean).join(" · ");
+    const qualifier = item.basis === "snippet" ? "Search snippet" : item.basis === "indirect" ? "Unconfirmed" : "";
+    return "- " + [source, qualifier, literal(item.when ?? ""), literal(item.text)].filter(Boolean).join(" · ");
   });
   return `**${literal(lead)}**\n\n${bullets.join("\n")}`;
 }

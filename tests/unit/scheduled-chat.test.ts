@@ -190,8 +190,8 @@ describe("Scheduled task chat", () => {
       await expect(finish(alert, options)).resolves.toHaveProperty("error");
       expect(run.finish).toBeUndefined();
       await finish({ ...alert, message: "Sleeper deals", items: [
-        { text: "€95 → €70", source: "Aurora", when: "09:00", url: "https://rail.example/1" },
-        { text: "€99 → €75", source: "NightJet", url: "https://rail.example/2" },
+        { text: "€95 → €70", basis: "direct", source: "Aurora", when: "09:00", url: "https://rail.example/1" },
+        { text: "€99 → €75", basis: "direct", source: "NightJet", url: "https://rail.example/2" },
       ] }, options);
       const result = await run.complete(sender);
       const rendered = "**Sleeper deals**\n\n- [Aurora](https://rail.example/1) · 09:00 · €95 → €70\n- [NightJet](https://rail.example/2) · €99 → €75";
@@ -219,14 +219,24 @@ describe("Scheduled task chat", () => {
   });
 
   it("keeps alert fields on one line and rejects unsafe source links", () => {
-    expect(alertSchema.safeParse({ ...alert, items: [{ text: "New https://example.org", url: "https://example.org" }] }).success).toBe(false);
-    for (const url of ["javascript:alert(1)", "https://user:pass@bad.example", "https://a.example/\n- injected"]) {
-      expect(alertSchema.safeParse({ ...alert, items: [{ text: "A", url }] }).success).toBe(false);
+    expect(alertSchema.safeParse({ ...alert, items: [{ text: "New https://example.org", basis: "direct", url: "https://example.org" }] }).success).toBe(false);
+    for (const url of ["http:///url?q=bad", "javascript:alert(1)", "https://user:pass@bad.example", "https://a.example/\n- injected"]) {
+      expect(alertSchema.safeParse({ ...alert, items: [{ text: "A", basis: "direct", url }] }).success).toBe(false);
     }
-    const rendered = formatAlert("One\nchange", [{ text: "a\n- b", source: "A]B", url: "https://example.org/a(b)" }]);
+    const rendered = formatAlert("One\nchange", [{ text: "a\n- b", basis: "direct", source: "A]B", url: "https://example.org/a(b)" }]);
     expect(rendered.split("\n")).toHaveLength(3);
     expect(rendered).toContain("[A\\]B](https://example.org/a%28b%29)");
     expect(rendered).toContain("a - b");
+  });
+
+  it("distinguishes preview-only evidence and secondhand claims from actual page reads", () => {
+    const value = alertSchema.parse({ ...alert, items: [
+      { text: "Opening delayed", basis: "snippet", url: "https://rail.example/1" },
+      { text: "Service may resume tomorrow", basis: "indirect", url: "" },
+    ] });
+    const text = formatAlert(value.message, value.items!);
+    expect(text).toContain("[rail.example](https://rail.example/1) · Search snippet · Opening delayed");
+    expect(text).toContain("- Unconfirmed · Service may resume tomorrow");
   });
 
   it("shows a compact local failure without dumping task ids or code blocks", () => {

@@ -171,7 +171,7 @@ export function scheduledPrompt(base: string, task: IScheduledTask, run: Schedul
     ? `Start with a fresh observation using one of: ${task.requireAnyResultFrom.join(", ")}. History cannot satisfy this check. Distinguish search snippets from pages you actually read. Include source URLs when available.`
     : "";
   const layout = run.structuredAlert
-    ? `For notify=true use a 2–6 word topic headline or one shared caveat in message. Put facts in items and links only in the url field. The app already prints the link label, time and text together. Example layout: headline "Transit update", item text "Line 6 reopened after repairs.", source "City transit", url from the result. Omit when unless relevant or requested. Use plain text. Never invent links or repeat the heading, source, URL or time in text. Do not copy previous alerts.`
+    ? `For notify=true use a 2–6 word topic headline or one shared caveat in message. Put facts in items and links only in the url field. One brief update per source link. Never bundle unrelated posts. The app prints the link, time and text and labels snippets and indirect claims. Reading a report shows what the publisher says, not independent verification. Attribute contested claims. Example layout: headline "Transit update", item text "Line 6 reopened after repairs.", source "City transit", basis "direct" after reading the notice, url from the result. Omit when unless relevant or requested. Use plain text. Never invent links or repeat the heading, source, URL or time in text. Do not copy previous alerts.`
     : "";
   return [base, aliases, policy, novelty, monitoringDefaults(task.schedule.type), observation, layout].filter(Boolean).join("\n\n");
 }
