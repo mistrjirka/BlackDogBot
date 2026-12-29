@@ -10,7 +10,7 @@ import { redactSensitiveData } from "../utils/log-redaction.js";
 export const finishSchema = z.object({
   summary: z.string().trim().min(1).max(4000),
   notify: z.boolean(),
-  message: z.string().trim(),
+  message: z.string(),
 });
 export type Finish = z.infer<typeof finishSchema>;
 const storedFinishSchema = finishSchema.extend({ summary: z.string().min(1) });

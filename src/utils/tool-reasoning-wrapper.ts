@@ -5,7 +5,7 @@ import { LoggerService } from "../services/logger.service.js";
 
 //#region Constants
 
-const _ReasoningExemptToolNames: Set<string> = new Set(["think"]);
+const _ReasoningExemptToolNames: Set<string> = new Set(["think", "finish_task"]);
 
 const _ReasoningDescription: string =
   "Optional concise reasoning for this tool call.";
@@ -24,7 +24,7 @@ export interface IToolWrapperOptions {
 //#region Public functions
 
 /**
- * Wraps a ToolSet so every non-think tool:
+ * Wraps a ToolSet so each non-exempt tool:
  * - accepts an optional `reasoning` input field in schema, and
  * - strips `reasoning` before passing input to the underlying tool implementation.
  */

@@ -8,7 +8,9 @@ import { scheduledTaskSchema } from "../../src/shared/schemas/cron.schemas.js";
 import { MockLanguageModelV4 } from "ai/test";
 import { writeTestConfigAsync } from "../helpers/test-config.js";
 import { CronAgent } from "../../src/agent/cron-agent.js";
-import { alertSchema, AlertSources, formatAlert, formatTaskProblem, usesAlertItems } from "../../src/agent/scheduled-alert.js";
+import { formatTaskProblem } from "../../src/agent/scheduled-alert.js";
+import { Bot } from "grammy";
+import { TelegramAdapter } from "../../src/platforms/telegram/adapter.js";
 import { ScheduledRun } from "../../src/agent/scheduled-run.js";
 import { migrateTaskHistory } from "../../src/migrations/task-history.js";
 import { connect } from "@lancedb/lancedb";
@@ -180,79 +182,63 @@ describe("Scheduled task chat", () => {
     h.close();
   });
 
-  it("formats changes once and records exactly the public message in history", async () => {
-    const watcher = { ...task, tools: ["mcp.searxng.web_url_read", "finish_task"] };
-    const run = new ScheduledRun(watcher, "start", 10000, false);
-    const sender = vi.fn().mockResolvedValue("accepted");
+  it("passes the model's Markdown unchanged from a web watcher to Telegram and history", async () => {
+    const name = "mcp.searxng.searxng_web_search";
+    const watcher = { ...task, tools: [name, "finish_task"], requireAnyResultFrom: [name] };
+    const message = [
+      "## Night trains", "", "| Route | Fare |", "| --- | ---: |",
+      "| [Prague to Zurich](https://rail.example/2) | **€70** |",
+      "", "> Check berth availability before booking.", "", "    train --list", "",
+    ].join("\n");
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        const i = ++calls;
+        if (i > 2) throw new Error("Unexpected retry");
+        return {
+          content: [{ type: "tool-call", toolCallId: "id" + i, toolName: i === 1 ? name : "finish_task",
+            input: JSON.stringify(i === 1 ? {} : { ...alert, message }) }],
+          finishReason: { unified: "tool-calls", raw: "tool_calls" },
+          usage: { inputTokens: { total: 250 }, outputTokens: { total: 20 } }, warnings: [],
+        };
+      },
+    });
+    await configure(model);
+    vi.spyOn(McpService.getInstance(), "getTools").mockReturnValue({
+      [name]: tool({ inputSchema: z.object({}), execute: async () => "Prague to Zurich €70 https://rail.example/2" }),
+    });
+    const bot = new Bot("123:fake");
+    const rich = vi.spyOn(bot.api, "sendRichMessage").mockResolvedValue({
+      message_id: 1, date: 0, chat: { id: 123, type: "private", first_name: "Test" }, rich_message: { blocks: [] },
+    });
+    const plain = vi.spyOn(bot.api, "sendMessage").mockRejectedValue(new Error("Unexpected plain delivery"));
+    const adapter = new TelegramAdapter(bot);
+    const result = await CronAgent.getInstance().executeTaskAsync(watcher,
+      text => adapter.sendMessageAsync({ platform: "telegram", userId: "123", text, replyToMessageId: null }));
+    const finish = model.doGenerateCalls[1].tools?.find(t => t.name === "finish_task");
+    if (finish?.type !== "function") throw new Error("Missing finish_task");
+    expect(Object.keys(finish.inputSchema.properties ?? {}).sort()).toEqual(["message", "notify", "summary"]);
+    expect(rich).toHaveBeenCalledExactlyOnceWith("123", { markdown: message }, {});
+    expect(plain).not.toHaveBeenCalled();
+    expect(result.text).toBe(alert.summary);
+    const history = new TaskHistory(task.taskId, "check", true);
     try {
-      const finish = run.tools().finish_task.execute!;
-      const options = { toolCallId: "done", messages: [] };
-      await expect(finish(alert, options)).resolves.toHaveProperty("error");
-      expect(run.finish).toBeUndefined();
-      const toolName = "mcp.searxng.web_url_read";
-      run.onStep([
-        { role: "assistant", content: [{ type: "tool-call", toolName, toolCallId: "read", input: { url: "https://rail.example/" } }] },
-        { role: "tool", content: [{ type: "tool-result", toolName, toolCallId: "read",
-          output: { type: "text", value: "[Aurora](/1) and https://rail.example/2" } }] },
-      ]);
-      await finish({ ...alert, message: "Sleeper deals", items: [
-        { text: "€95 → €70", basis: "direct", source: "Aurora", when: "09:00", url: "https://rail.example/1" },
-        { text: "€99 → €75", basis: "direct", source: "NightJet", url: "https://rail.example/2" },
-      ] }, options);
-      const result = await run.complete(sender);
-      const rendered = "**Sleeper deals**\n\n- [Aurora](https://rail.example/1) · 09:00 · €95 → €70\n- [NightJet](https://rail.example/2) · €99 → €75";
-      expect(sender).toHaveBeenCalledExactlyOnceWith(rendered);
-      expect(result.text).toBe("private");
-      expect(run.history.context(10000)).toContain("Sent: " + rendered);
-      await expect(run.complete(sender)).rejects.toThrow("already completed");
-    } finally { run.history.close(); }
+      expect(history.context(10000)).toContain("Sent: " + message);
+    } finally { history.close(); }
   });
 
-  it("discards stray items on silent checks and preserves free-form reports and reminders", async () => {
-    const web = { ...task, tools: ["fetch_rss", "send_message"] };
-    const run = new ScheduledRun(web, "start", 0, true);
+  it.each(["fetch_rss", "mcp.searxng.web_url_read"])("keeps %s silent and rejects blank alerts", async name => {
+    const run = new ScheduledRun({ ...task, tools: [name, "finish_task"] }, "start", 0, true);
     const send = vi.fn();
     try {
-      expect(run.structuredAlert).toBe(true);
-      await run.tools().finish_task.execute!({ ...silent, items: [{ text: "stray" }] }, { toolCallId: "id", messages: [] });
+      const finish = run.tools().finish_task.execute!;
+      const options = { toolCallId: "id", messages: [] };
+      await expect(finish({ ...alert, message: "  \n " }, options)).resolves.toHaveProperty("error");
+      await finish({ ...silent, message: "private notes" }, options);
       await run.complete(send);
       expect(send).not.toHaveBeenCalled();
       expect(run.finish).toEqual(silent);
-      expect(usesAlertItems({ ...web, notifyUser: true })).toBe(false);
-      expect(usesAlertItems({ ...web, schedule: { type: "once", runAt: task.createdAt,
-        timezone: "UTC", offsetFromDayStart: { hours: 0, minutes: 0 } } })).toBe(false);
     } finally { run.history.close(); }
-  });
-
-  it("keeps alert fields on one line and rejects unsafe source links", () => {
-    expect(alertSchema.safeParse({ ...alert, items: [{ text: "New https://example.org", basis: "direct", url: "https://example.org" }] }).success).toBe(false);
-    for (const url of ["http:///url?q=bad", "javascript:alert(1)", "https://user:pass@bad.example", "https://a.example/\n- injected"]) {
-      expect(alertSchema.safeParse({ ...alert, items: [{ text: "A", basis: "direct", url }] }).success).toBe(false);
-    }
-    const rendered = formatAlert("One\nchange", [{ text: "a\n- b", basis: "direct", source: "A]B", url: "https://example.org/a(b)" }]);
-    expect(rendered.split("\n")).toHaveLength(3);
-    expect(rendered).toContain("[A\\]B](https://example.org/a%28b%29)");
-    expect(rendered).toContain("a - b");
-  });
-
-  it("distinguishes preview-only evidence and secondhand claims from actual page reads", () => {
-    const value = alertSchema.parse({ ...alert, items: [
-      { text: "Opening delayed", basis: "snippet", url: "https://rail.example/1" },
-      { text: "Service may resume tomorrow", basis: "indirect", url: "" },
-    ] });
-    const text = formatAlert(value.message, value.items!);
-    expect(text).toContain("[rail.example](https://rail.example/1) · Search snippet · Opening delayed");
-    expect(text).toContain("- Unconfirmed · Service may resume tomorrow");
-  });
-
-  it("keeps the original source URL and prevents an invented link or overconfident heading", () => {
-    const sources = new AlertSources();
-    sources.record([{ url: "https://news.example/1234" }]);
-    const text = sources.render("Transit", "All verified", [
-      { text: "A", basis: "snippet", url: "https://news.example/1234" },
-      { text: "B", basis: "direct", url: "https://news.example/123" },
-    ]);
-    expect(text).toBe("**Transit**\n\n- [news.example](https://news.example/1234) · Search snippet · A\n- Unconfirmed · B");
   });
 
   it("shows a compact local failure without dumping task ids or code blocks", () => {
