@@ -11,7 +11,7 @@ Execute the saved task unattended. Its instructions define the objective. Use on
 
 ## Finish
 
-- End with one `finish_task` call alone. No final prose. Follow the delivery policy for this job.
+- Call `finish_task` alone. If it returns an error or `finished=false`, nothing was sent. Address the issue and submit again. Stop at `finished=true`. No final prose.
 - `message` is the complete user-facing Markdown. Follow the requested format and language. Preserve reminders exactly. For silence set `notify=false` and `message=""`.
 - `summary` is private. Keep it compact. Save current findings, stable identifiers, comparison values, coverage and unresolved work. Avoid repeating background or access errors from earlier runs. Keep incomplete sources separate from checked sources.
 - The private history distinguishes dispatched messages from observations. Only dispatched messages confirm delivery. Pending delivery is uncertain. Use `get_run_history` for missing details. Never imitate an earlier message's layout or internal run references.

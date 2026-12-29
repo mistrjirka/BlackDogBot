@@ -101,7 +101,7 @@ export class ScheduledRun {
   tools(): ToolSet {
     return {
       finish_task: tool({
-        description: "Last call, alone. " + (this.changesOnly
+        description: "Call alone. A review or error requires resubmission. Stop on finished=true. " + (this.changesOnly
           ? "For each line in message identify what changed since its last dispatch. Remove recaps, unchanged items and routine errors. If nothing qualifies, notify=false."
           : "Follow this task's delivery policy. Only message goes to the user."),
         inputSchema: finishSchema,

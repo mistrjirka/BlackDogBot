@@ -201,7 +201,10 @@ export class AiProviderService extends AiProviderCore {
       }
 
       if (this._supportsReasoningFormat) {
-        logger.info("Will use reasoning_format: 'none' with AI SDK client-side think-tag extraction middleware");
+        logger.info("Default reasoning format for ordinary chat requests", {
+          profile: this._activeProfileName,
+          reasoningFormat: this._resolveRequestBehaviorForCurrentCall().reasoningFormat ?? "none",
+        });
       }
     }
 
