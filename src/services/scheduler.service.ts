@@ -110,7 +110,10 @@ export class SchedulerService {
     return this.getTasksByEnabled(true).some(task => {
       const due = task.schedule.type === "once"
         ? Date.parse(task.schedule.runAt) : this._resolveNextIntervalSlotMs(task, now);
-      return due >= now && due - now <= 120_000;
+      // A fixed two-minute window would block every update on minute timers.
+      const windowMs = task.schedule.type === "once" ? 120_000
+        : Math.min(120_000, this._normalizeEvery(task.schedule.every).minutes * 30_000);
+      return due >= now && due - now <= windowMs;
     });
   }
 

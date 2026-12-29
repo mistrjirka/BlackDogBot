@@ -1,3 +1,4 @@
+import { isUpdateDraining } from "../utils/update-drain.js";
 import { webRun, webStream } from "../web/events.js";
 
 import { ToolSet, LanguageModel, ToolLoopAgent, type ModelMessage } from "ai";
@@ -110,6 +111,8 @@ export class MainAgent extends BaseAgentBase {
   private _currentChatId: string | null;
   private _adminControl: AdminControl;
   private _runQueue: Promise<void>;
+  private pendingRuns = 0;
+  public hasPendingWork(): boolean { return this.pendingRuns > 0; }
   private _agents: Map<string, ToolLoopAgent>;
   private _variableStores: Map<string, VariableStore>;
 
@@ -575,6 +578,8 @@ export class MainAgent extends BaseAgentBase {
   ): Promise<IAgentResult> {
     // The MainAgent has one active ToolLoopAgent and one in-flight snapshot
     // sink. Serialize user tasks so concurrent chats cannot overwrite each other.
+    if (isUpdateDraining()) return { text: "Update in progress. Please retry shortly.", stepsCount: 0 };
+    this.pendingRuns++;
     const previousRun: Promise<void> = this._runQueue;
     const runGate: { release: () => void } = { release: (): void => {} };
     this._runQueue = new Promise<void>((resolve: () => void): void => {
@@ -586,6 +591,7 @@ export class MainAgent extends BaseAgentBase {
     try {
       return await this._processMessageForChatInnerAsync(chatId, userMessage, imageAttachments);
     } finally {
+      this.pendingRuns--;
       runGate.release();
     }
   }

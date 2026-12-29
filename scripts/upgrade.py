@@ -511,8 +511,10 @@ def snapshot_matches(files: list[dict]) -> bool:
 
 def prepared(release: Path, revision: str) -> bool:
     try:
-        return (release / ".blackdog-release-tested").read_text().strip() == revision and git_revision(release) == revision and not run(
-            ["git", "status", "--porcelain", "--untracked-files=no"], cwd=release).stdout.strip()
+        return ((release / ".blackdog-release-tested").read_text().strip() == revision
+                and (release / ".blackdog-build-tested").read_text().strip() == "v2:" + revision
+                and (release / "dist/index.js").is_file() and git_revision(release) == revision
+                and not run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=release).stdout.strip())
     except (OSError, UpgradeError):
         return False
 
@@ -540,6 +542,14 @@ def prepare_candidate(repo: Path, state: Path, revision: str, reference: str, lo
             fail("The requested tag changed after planning. Review the new commit before retrying.")
         release.parent.mkdir(parents=True, exist_ok=True)
         run(["git", "worktree", "add", "--detach", str(release), revision], cwd=repo, log=log)
+    return validate_candidate(release, state, revision, log)
+
+
+def validate_candidate(release: Path, state: Path, revision: str, log: Path) -> Path:
+    if (state / "current").resolve() == release.resolve():
+        fail("Refusing to rebuild a running release in place.")
+    for name in (".blackdog-release-tested", ".blackdog-build-tested"):
+        (release / name).unlink(missing_ok=True)
     package = json.loads((release / "package.json").read_text())
     declared = package.get("packageManager", "")
     if not re.fullmatch(r"pnpm@[0-9]+\.[0-9]+\.[0-9]+", declared):
@@ -559,6 +569,7 @@ def prepare_candidate(repo: Path, state: Path, revision: str, reference: str, lo
         (["pnpm", "build"], 180),
     ):
         run(argv, cwd=release, timeout=timeout, log=log, env=validation_env)
+    atomic_write(release / ".blackdog-build-tested", ("v2:" + revision + "\n").encode())
     atomic_write(release / ".blackdog-release-tested", (revision + "\n").encode())
     return release
 

@@ -116,6 +116,19 @@ describe("SchedulerService interval scheduling", () => {
 
   //#region interval runtime behavior
 
+  it("allows an idle window between one-minute checks", async () => {
+    const now = Date.parse("2026-12-01T10:00:01Z");
+    vi.useFakeTimers({ now });
+    try {
+      await scheduler.addTaskAsync(createIntervalTask({
+        taskId: "minute", name: "test", every: { hours: 0, minutes: 1 },
+        offsetFromDayStart: { hours: 0, minutes: 0 },
+      }));
+      expect(scheduler.shouldDeferUpdate()).toBe(false);
+      expect(scheduler.shouldDeferUpdate(now + 35_000)).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("defers updates for busy jobs and the two minutes before an enabled schedule", async () => {
     const now = Date.parse("2026-12-01T10:00:00Z");
     vi.useFakeTimers({ now });

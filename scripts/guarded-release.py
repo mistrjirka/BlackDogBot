@@ -2,6 +2,7 @@
 """Out-of-process BlackDogBot release manager. No third-party package required for deployment."""
 from __future__ import annotations
 import argparse
+import runpy
 import contextlib
 import datetime as dt
 import fcntl
@@ -164,19 +165,19 @@ def prepare(repo: Path, state: Path, ref: str, chat: str | None) -> Path:
     dest = release_for(state, rev)
     log = state / "reports" / f"prepare-{rev[:12]}.log"
     notify(state, chat, f"BlackDogBot: preparing and testing candidate {rev[:12]}. Live service unchanged.")
+    # Match the standalone upgrader, including its isolated test environment
+    # and build receipt. An older tests-only marker cannot skip the build.
+    checks = runpy.run_path(str(repo / "scripts/upgrade.py"))
+    if checks["prepared"](dest, rev):
+        return dest
     if dest.exists():
-        if (dest / ".blackdog-release-tested").is_file():
-            return dest
-        raise RuntimeError(f"Candidate exists but has not passed tests: {dest}")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    run(["git", "worktree", "add", "--detach", str(dest), rev], cwd=repo, timeout=60, log=log)
+        if revision(dest, "HEAD") != rev or run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=dest).stdout.strip():
+            raise RuntimeError("Existing candidate is edited or has another revision")
+    else:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        run(["git", "worktree", "add", "--detach", str(dest), rev], cwd=repo, timeout=60, log=log)
     try:
-        run(["pnpm", "install", "--frozen-lockfile"], cwd=dest, timeout=600, log=log)
-        run(["pnpm", "exec", "tsc", "--noEmit"], cwd=dest, timeout=180, log=log)
-        run(["pnpm", "test:fast"], cwd=dest, timeout=600, log=log)
-        run(["python3", "-m", "unittest", "discover", "-s", "tests/python", "-p", "test_*.py", "-q"],
-            cwd=dest, timeout=60, log=log)
-        write_atomic(dest / ".blackdog-release-tested", rev + "\n")
+        checks["validate_candidate"](dest, state, rev, log)
         notify(state, chat, f"BlackDogBot candidate {rev[:12]} passed dependency, TypeScript and full fast tests. Activation not yet performed.")
     except Exception as exc:
         report(state, {"status": "prepare_failed", "revision": rev, **error_details(exc),
