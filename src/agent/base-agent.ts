@@ -112,8 +112,10 @@ const TOKEN_ESTIMATE_CORRECTION_WEIGHT: number = 0.30;
 //#region Interfaces
 
 interface AgentBuildOptions {
-  /** Limit the first step of a scheduled check or its final repair. */
-  firstStepTools?: string[];
+  /** Authoritative goal for runs whose user messages are scheduler-generated. */
+  reviewTask?: string;
+  /** A final repair must submit the result through its sole tool. */
+  requireToolCall?: boolean;
   /** One workflow hint in the active run. Never write it into task history. */
   stepGuidance?: (messages: ModelMessage[]) => string | undefined;
   onStepAsync?: OnStepCallback;
@@ -593,7 +595,7 @@ export abstract class BaseAgentBase {
       onDuplicateToolLoop ?? this._onDuplicateToolLoop;
 
     // Agents without a chat session keep the review budget local to this run.
-    const handler = new DuplicateLoopHandler();
+    const handler = new DuplicateLoopHandler(options.reviewTask);
     const localReview: ReviewState = {
       activeSignature: null, adviserAttemptsRemaining: DuplicateLoopHandler.MAX_ATTEMPTS,
     };
@@ -678,9 +680,8 @@ export abstract class BaseAgentBase {
         const useExtraTools: boolean = activeExtraTools !== null && extraToolNames.length > 0;
 
         // Compute the active tool name list for this step
-        const required = stepNumber === 0 ? options.firstStepTools : undefined;
-        const choice = required?.length ? { toolChoice: "required" as const } : {};
-        const activeToolNames: (keyof typeof allTools)[] = required?.length ? required : useExtraTools
+        const choice = stepNumber === 0 && options.requireToolCall ? { toolChoice: "required" as const } : {};
+        const activeToolNames: (keyof typeof allTools)[] = useExtraTools
           ? (Object.keys(allTools) as (keyof typeof allTools)[])
           : (baseToolNames as (keyof typeof allTools)[]);
 

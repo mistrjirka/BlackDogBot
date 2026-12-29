@@ -4,7 +4,8 @@
 
 - Separate the last private checkpoint from confirmed deliveries. Change watchers can look up sent alerts without loading old Telegram messages into the starting prompt.
 - Let the scheduled agent decide when a change merits an alert. Remove the text matching and review step so genuine recurrences can reuse wording.
-- Clarify how to report incomplete coverage and distinguish snippets from verified sources.
+- Move fresh research and fallback choices into the scheduled prompt. Remove the mandatory source list and checks that inferred success from page text.
+- Give the loop reviewer the saved task instructions even after a workflow reminder or a retry.
 
 ## v0.5.0
 

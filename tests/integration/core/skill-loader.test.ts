@@ -447,7 +447,8 @@ describe("SkillLoaderService", () => {
     await service.loadAllSkillsAsync();
     const author = await service.loadSkillInstructionsAsync("scheduled-tasks");
     expect(author).toContain("edit_instructions");
-    expect(author).toContain("requireAnyResultFrom");
+    expect(author).toContain("gather fresh evidence on each run");
+    expect(author).not.toContain("requireAnyResultFrom");
     expect(author).toContain("last successful scan");
     const news = await service.loadSkillInstructionsAsync("news-digest");
     expect(news).toContain("finish_task");

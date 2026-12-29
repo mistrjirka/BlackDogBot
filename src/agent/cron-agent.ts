@@ -86,9 +86,6 @@ export class CronAgent extends BaseAgentBase {
       try {
         this.setMessagesSink(messages => { run.messages = messages; });
         return await this._executeTaskInnerAsync(task, messageSender, run);
-      } catch (error) {
-        run.recordIncomplete();
-        throw error;
       } finally {
         this.setMessagesSink(null);
         run.history.close();
@@ -115,9 +112,10 @@ export class CronAgent extends BaseAgentBase {
 
     const config = ConfigService.getInstance().getConfig();
     const policy = scheduledPrompt(basePrompt, task, run);
+    const taskContext = `Task: ${task.name}\nDescription: ${task.description}\nInstructions: ${task.instructions}`;
     const instructionsFor = (tools: ToolSet): string =>
       [policy, buildScheduledToolGuidance(Object.keys(tools))].filter(Boolean).join("\n\n") +
-      `\n\n<task_context>\nTask: ${task.name}\nDescription: ${task.description}\nInstructions: ${task.instructions}\n</task_context>`;
+      `\n\n<task_context>\n${taskContext}\n</task_context>`;
     const appendCurrentTimeContext = (instruction: string): string =>
       `${instruction}\n\n${getCurrentTimeContext(task.schedule.timezone || config.scheduler?.timezone)}`;
 
@@ -202,14 +200,17 @@ export class CronAgent extends BaseAgentBase {
     };
 
     const reminder = scheduledResearchReminder(Object.keys(tools));
-    const build = (available: ToolSet, firstStepTools?: string[]): void => this._buildAgent(
+    const build = (available: ToolSet, requireToolCall = false): void => this._buildAgent(
       model, instructionsFor(available), available,
-      { firstStepTools, onStepAsync, stepGuidance: available === tools ? reminder : undefined, shouldTerminateRun: () => pendingRebuild !== null || run.shouldStop },
+      {
+        reviewTask: taskContext, requireToolCall, onStepAsync,
+        stepGuidance: available === tools ? reminder : undefined,
+        shouldTerminateRun: () => pendingRebuild !== null || run.shouldStop,
+      },
     );
-    build(tools, task.requireAnyResultFrom);
+    build(tools);
 
     let currentInstruction = run.instruction;
-    let retriedObservation = false;
 
     // Shared store across the rebuild-restart loop: re-entering processMessageAsync
     // per restart would otherwise lose pre-restart variables (the dominant
@@ -254,20 +255,10 @@ export class CronAgent extends BaseAgentBase {
         pendingRebuild = null;
       }
 
-      // Never turn a skipped check into a successful report. If the provider
-      // ignored required tool choice, retry once only before any tools ran.
-      if (run.needsObservation && !run.hasToolCalls && !retriedObservation) {
-        retriedObservation = true;
-        currentInstruction = "No check ran. Call a source tool now. Do not write a report from history.";
-        build(tools, task.requireAnyResultFrom);
-        continue;
-      }
       // A prose-only answer can only be repaired with the terminal tool.
-      build({ finish_task: tools.finish_task }, ["finish_task"]);
+      build({ finish_task: tools.finish_task }, true);
       await this.processMessageAsync(
-        run.needsObservation
-          ? "The required observation failed. Use finish_task alone with notify=false and a private summary of the coverage gap."
-          : "End now with finish_task only. Use the existing results. Do not repeat any work.",
+        "Call finish_task alone using the work already done. If evidence is missing, record the gap and preserve the last complete boundary. Follow the delivery policy.",
         undefined, variableStore, run,
       );
       return run.complete(messageSender);
@@ -344,21 +335,21 @@ export class CronAgent extends BaseAgentBase {
       availableTools[name] = toolDef as Tool;
     }
 
+    // A disconnected MCP server must not prevent use of other granted sources.
     const missingTools = getMissingCronTools(toolNames, availableTools);
-    if (missingTools.length > 0) {
+    if (missingTools.some(name => !resolveLegacyCronToolName(name).startsWith("mcp."))) {
       throw new Error(`Scheduled task cannot run: required tools unavailable: ${missingTools.join(", ")}. Check MCP status and task tool configuration.`);
     }
 
-    const resolvedTools: ToolSet = {};
-    const effectiveToolNames: string[] = toolNames;
-    for (const toolName of effectiveToolNames) {
-      // Deprecated scheduled tasks remain functional, but the actual tool is
-      // discovered over MCP rather than backed by a hardcoded HTTP client.
-      const tool: Tool | undefined = availableTools[resolveLegacyCronToolName(toolName)];
+    if (missingTools.length) {
+      this._logger.warn("Scheduled task continuing without unavailable MCP tools", { missingTools });
+    }
 
-      // Every requested tool was verified above. Preserve the legacy name
-      // only as an invocation alias when executing older persisted schedules.
-      resolvedTools[toolName] = tool!;
+    const resolvedTools: ToolSet = {};
+    const effectiveToolNames = toolNames.filter(name => !missingTools.includes(name));
+    for (const toolName of effectiveToolNames) {
+      // Preserve the saved invocation name for older schedules.
+      if (toolName !== "delegate_agent") resolvedTools[toolName] = availableTools[resolveLegacyCronToolName(toolName)];
     }
 
     // inspect_variable is infrastructure for reading captured stubs; expose it

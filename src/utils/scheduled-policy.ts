@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { isToolAllowed } from "../helpers/tool-registry.js";
 import type { IScheduledTask } from "../shared/types/index.js";
 
 export const deliverySchema = z.enum(["on_match", "every_run", "silent"])
@@ -20,14 +19,9 @@ export function deliveryFor(task: StoredDelivery): Delivery {
   return task.tools.some(isDeliveryTool) ? "on_match" : "silent";
 }
 
-export function deliverySettings(delivery: Delivery, selected: readonly string[], observations: readonly string[] = []): StoredDelivery {
+export function deliverySettings(delivery: Delivery, selected: readonly string[]): StoredDelivery {
   // These are provided after tool resolution, even if the draft lists them.
   const tools = [...new Set(selected.filter(name => !isDeliveryTool(name) && name !== "get_previous_message" && !automaticRunTools.includes(name)))];
-  // A read explicitly requested as evidence need not be named twice. Never infer
-  // a shell command, browser interaction or write from an observation constraint.
-  for (const name of observations) {
-    if (name.startsWith("mcp.") && isToolAllowed(name, "read_only") && !tools.includes(name)) tools.push(name);
-  }
   if (delivery !== "silent") tools.push("finish_task");
   // The persisted schema requires a nonempty list. History is always available.
   if (!tools.length) tools.push("get_run_history");

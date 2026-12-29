@@ -66,7 +66,6 @@ export const addIntervalTool = tool({
     offsetFromDayStart,
     timezone,
     notifyUser,
-    requireAnyResultFrom,
     messageDedupEnabled,
   }: {
     name: string;
@@ -77,7 +76,6 @@ export const addIntervalTool = tool({
     offsetFromDayStart: { hours: number; minutes: number };
     timezone?: string;
     notifyUser: boolean;
-    requireAnyResultFrom?: string[];
     messageDedupEnabled?: boolean;
   }): Promise<IAddIntervalResult> => {
     const logger: LoggerService = LoggerService.getInstance();
@@ -126,7 +124,6 @@ export const addIntervalTool = tool({
         tools,
         schedule: builtSchedule,
         notifyUser,
-        requireAnyResultFrom,
         messageDedupEnabled,
       });
       const taskId: string = task.taskId;

@@ -164,7 +164,7 @@ export class VariableStore {
   /** A checkpoint compacted the message history, possibly dropping variable stubs. */
   private _historyCompacted = false;
   private _onChange: (() => void) | null = null;
-  private _browserSourceUrl: string | null = null;
+  private _browserPage: { url: string; confirmed: boolean } | null = null;
 
   setOnChange(callback: (() => void) | null): void { this._onChange = callback; }
 
@@ -212,7 +212,7 @@ export class VariableStore {
 
   clear(): void {
     this._variables.clear();
-    this._browserSourceUrl = null;
+    this._browserPage = null;
     this._historyCompacted = false;
     this._onChange?.();
   }
@@ -368,11 +368,12 @@ export class VariableStore {
   getSourceKind(name: string): "retrieved" | "derived" | undefined { return this._variables.get(name)?.sourceKind; }
   getDerivedFrom(name: string): string | undefined { return this._variables.get(name)?.derivedFrom; }
 
-  setBrowserSourceUrl(url: string | null): void {
-    this._browserSourceUrl = isHttpUrl(url) ? url : null;
+  setBrowserPage(url: unknown, status?: number): void {
+    this._browserPage = isHttpUrl(url) && (status === undefined || (status >= 200 && status < 300))
+      ? { url, confirmed: status !== undefined } : null;
   }
 
-  getBrowserSourceUrl(): string | null { return this._browserSourceUrl; }
+  getBrowserPage() { return this._browserPage; }
 
   /**
    * Evict oldest (FIFO) variables while over the count cap or the total-byte cap.
@@ -403,13 +404,13 @@ export class VariableStore {
   }
 }
 
-// Keep failed reads visible to scheduled runs even when a tool produced
-// enough error detail to trigger preview storage.
-export function isFailedMcpText(text: string): boolean {
-  const clean = text.trim();
-  return clean === "No content returned." || /^Section ".+" not found in the content\.$/i.test(clean) ||
-    clean.startsWith("📄 Content Warning: Page fetched but appears empty after conversion") ||
-    /^(MCP_TOOL_FAILED|PAGE_HTTP_ERROR|Content too large:|🚫 Website Error|🔒 SSL\/TLS Error)/i.test(clean);
+// Only use protocol fields for retrieval metadata. Page text may quote any
+// browser error or status, and a returned URL does not verify its contents.
+function httpStatus(output: unknown): number | undefined {
+  if (!_isPlainObject(output) || !_isPlainObject(output.structuredContent)) return undefined;
+  const { httpStatus, statusCode, status } = output.structuredContent;
+  const code = httpStatus ?? statusCode ?? status;
+  return typeof code === "number" ? code : undefined;
 }
 
 // mcp-searxng 2.7 emits one labelled block per hit or a JSON results
@@ -451,7 +452,7 @@ function searchPreview(payload: unknown, saved: unknown): unknown {
 // Equality alone does not establish that the source has additional text.
 function pageWindow(text: string, input: unknown): { text: string; notice?: string } {
   if (!_isPlainObject(input) || input.readHeadings === true || input.maxLength !== text.length ||
-      !text.length || text.startsWith("MCP_TOOL_FAILED")) return { text };
+      !text.length) return { text };
   const start = input.startChar ?? 0;
   if (typeof start !== "number" || !Number.isSafeInteger(start) || start < 0) return { text };
   // A URL touching the boundary may be incomplete. Resume before it.
@@ -511,22 +512,24 @@ export function wrapToolSetWithVariables(
         const outputValue: unknown = args.output;
         const fetchedUrl = outputValue && typeof outputValue === "object"
           ? sourceByResult.get(outputValue) : undefined;
-        const sourceUrl = fetchedUrl ?? (/^mcp\.stealth\.browser_read_(text|html)$/.test(toolName)
-          ? store.getBrowserSourceUrl() ?? undefined : undefined);
+        const page = toolName === "mcp.stealth.browser_read_text" || toolName === "mcp.stealth.browser_read_html"
+          ? store.getBrowserPage() : null;
+        const sourceUrl = fetchedUrl ?? (page?.confirmed ? page.url : undefined);
         const raw = textParts.map((part) => part.text).join("\n\n");
-        // A JSON preview would hide the failure marker from scheduled runs.
-        const failed = isFailedMcpText(raw);
-        if (failed || (_isPlainObject(outputValue) && outputValue.isError === true)) {
-          if (failed && raw.length < CAPTURE_THRESHOLD_CHARS) return converted;
-          const message = raw.trimStart().startsWith("MCP_TOOL_FAILED") ? raw.trimStart() : "MCP_TOOL_FAILED: " + raw;
+        if (_isPlainObject(outputValue) && outputValue.isError === true) {
+          // The MCP converter keeps the protocol failure and its details visible.
+          if (raw.length < CAPTURE_THRESHOLD_CHARS) return converted;
           return { type: "content" as const, value: [
-            { type: "text" as const, text: shortenForDisplay(message, PREVIEW_MAX_CHARS) },
+            { type: "text" as const, text: shortenForDisplay(raw, PREVIEW_MAX_CHARS) },
             ...converted.value.filter(part => part.type !== "text"),
           ] };
         }
         const { text: combined, notice } = toolName === "mcp.searxng.web_url_read" && textParts.length === 1
           ? pageWindow(raw, args.input) : { text: raw };
         const extra = notice ? [{ type: "text" as const, text: notice }] : [];
+        if (page && !page.confirmed) {
+          extra.push({ type: "text", text: "Last requested browser URL (HTTP status unavailable): " + page.url });
+        }
         const search = toolName === "mcp.searxng.searxng_web_search" && textParts.length === 1 &&
           (/^Title: /m.test(combined) || (/^\s*\{/.test(combined) && /"results"\s*:\s*\[\s*\{/.test(combined)));
         if (!search && combined.length < CAPTURE_THRESHOLD_CHARS) {
@@ -539,7 +542,9 @@ export function wrapToolSetWithVariables(
             }
           }
           if (!extra.length) return converted;
-          const parts = converted.value.map(part => part.type === "text" ? { ...part, text: combined } : part);
+          const parts = notice
+            ? converted.value.map(part => part.type === "text" ? { ...part, text: combined } : part)
+            : converted.value;
           return { type: "content" as const, value: [
             ...parts.filter(part => part.type !== "text" || part.text), ...extra,
           ] };
@@ -572,20 +577,16 @@ export function wrapToolSetWithVariables(
             _isPlainObject(resolved.input) &&
             ["mcp.searxng.web_url_read", "mcp.scrapling.browser_fetch_once"].includes(toolName)) {
           const url = resolved.input.url;
-          const raw = JSON.stringify(result);
-          const failed = raw.includes("MCP_TOOL_FAILED") || raw.includes("PAGE_HTTP_ERROR") ||
-            raw.includes("Website Error (403)") || ("isError" in result && result.isError === true);
-          if (isHttpUrl(url) && !failed) sourceByResult.set(result, url);
+          const status = httpStatus(result);
+          if (isHttpUrl(url) && !("isError" in result && result.isError === true) &&
+              (status === undefined || (status >= 200 && status < 300))) sourceByResult.set(result, url);
         }
         if (store && (toolName === "mcp.stealth.browser_open" || toolName === "mcp.stealth.browser_close")) {
-          store.setBrowserSourceUrl(null);
+          store.setBrowserPage(null);
         }
         if (store && toolName === "mcp.stealth.browser_navigate") {
           const url = _isPlainObject(resolved.input) ? resolved.input.url : undefined;
-          const resultText = typeof result === "string" ? result : JSON.stringify(result);
-          const succeeded = /HTTP 200/i.test(resultText) &&
-            !/PAGE_HTTP_ERROR|MCP_TOOL_FAILED|isError["']?\s*:\s*true/i.test(resultText);
-          store.setBrowserSourceUrl(succeeded && typeof url === "string" ? url : null);
+          store.setBrowserPage(_isPlainObject(result) && result.isError === true ? null : url, httpStatus(result));
         }
 
         // Preserve raw (already model-ready) results and skip capture for them.

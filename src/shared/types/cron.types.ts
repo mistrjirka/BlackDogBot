@@ -45,7 +45,6 @@ export interface IScheduledTask {
   description: string;
   instructions: string;
   tools: string[];
-  requireAnyResultFrom?: string[];
   schedule: Schedule;
   enabled: boolean;
   notifyUser: boolean;

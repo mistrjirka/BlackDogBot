@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tool } from "ai";
 import { z } from "zod";
-import { scheduledTaskSchema } from "../../src/shared/schemas/cron.schemas.js";
 import { MockLanguageModelV4 } from "ai/test";
 import { writeTestConfigAsync } from "../helpers/test-config.js";
 import { CronAgent } from "../../src/agent/cron-agent.js";
@@ -25,6 +24,7 @@ import { executeCronTaskAsync } from "../../src/executors/cron-task-executor.js"
 import { countTokens } from "../../src/utils/token-tracker.js";
 import type { IScheduledTask } from "../../src/shared/types/index.js";
 import * as checkpoint from "../../src/utils/checkpoint-compaction.js";
+import * as retry from "../../src/utils/llm-retry.js";
 
 const task: IScheduledTask = {
   taskId: "test", name: "Monitor", description: "Mock", instructions: "Alert on change",
@@ -202,18 +202,21 @@ describe("Scheduled task chat", () => {
     h.close();
   });
 
-  it("gives a search watcher one late research reminder without requiring any number of reads", async () => {
+  it("keeps the saved objective for loop review after a search reminder", async () => {
     const name = "mcp.searxng.searxng_web_search";
     const reader = "mcp.searxng.web_url_read";
-    const watcher = { ...task, tools: [name, reader, "finish_task"], requireAnyResultFrom: [name] };
+    const watcher = { ...task, instructions: "Monitor station 437 for reopening.", tools: [name, reader, "finish_task"] };
+    const ask = vi.spyOn(retry, "generateObjectWithRetryAsync").mockResolvedValue({
+      object: { verdict: "waiting", evidence: "Checking a live service", recommendation: "" },
+    });
     let calls = 0;
     const model = new MockLanguageModelV4({
       doGenerate: async () => {
         const i = ++calls;
-        if (i > 3) throw new Error("Unexpected retry");
+        if (i > 5) throw new Error("Unexpected retry");
         return {
-          content: [{ type: "tool-call", toolCallId: "id" + i, toolName: i < 3 ? name : "finish_task",
-            input: JSON.stringify(i < 3 ? { query: "query " + i } : silent) }],
+          content: [{ type: "tool-call", toolCallId: "id" + i, toolName: i < 5 ? name : "finish_task",
+            input: JSON.stringify(i < 5 ? { query: "station" } : silent) }],
           finishReason: { unified: "tool-calls", raw: "tool_calls" },
           usage: { inputTokens: { total: 250 }, outputTokens: { total: 20 } }, warnings: [],
         };
@@ -230,10 +233,11 @@ describe("Scheduled task chat", () => {
     const prompts = model.doGenerateCalls.map(c => JSON.stringify(c.prompt));
     expect(prompts[0]).not.toContain("Scheduled workflow reminder");
     expect(prompts[1]).toContain("distinguish discovery from reading");
-    // The SDK retains the hint in the running context. No fresh insertion
-    // or side effect is allowed on subsequent searches.
-    expect(prompts[2].match(/Scheduled workflow reminder/g)).toHaveLength(1);
-    expect(prompts[2].lastIndexOf("query 2")).toBeGreaterThan(prompts[2].indexOf("Scheduled workflow reminder"));
+    expect(prompts[4].match(/Scheduled workflow reminder/g)).toHaveLength(1);
+    expect(ask).toHaveBeenCalledOnce();
+    const review = JSON.parse(String(ask.mock.calls[0][0].prompt));
+    expect(review.currentTask).toContain(watcher.instructions);
+    expect(review.currentTask).not.toContain("Scheduled workflow reminder");
     expect(read).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });
@@ -325,7 +329,7 @@ describe("Scheduled task chat", () => {
 
   it("passes the model's Markdown unchanged from a web watcher to Telegram and history", async () => {
     const name = "mcp.searxng.searxng_web_search";
-    const watcher = { ...task, tools: [name, "finish_task"], requireAnyResultFrom: [name] };
+    const watcher = { ...task, tools: [name, "finish_task"] };
     const message = [
       "## Night trains", "", "| Route | Fare |", "| --- | ---: |",
       "| [Prague to Zurich](https://rail.example/2) | **€70** |",
@@ -421,30 +425,11 @@ describe("Scheduled task chat", () => {
     expect(ui.mock.calls).toEqual([[task.name, alert.message]]);
   });
 
-  it("rejects unavailable or history-only observation requirements", () => {
-    for (const name of ["unknown", "send_message", "get_run_history"]) {
-      expect(scheduledTaskSchema.safeParse({ ...task, tools: ["get_run_history", ...task.tools],
-        requireAnyResultFrom: [name] }).success).toBe(false);
-    }
-  });
-
-  it("does not deliver on stale history, tool errors, empty results or mixed finishes", async () => {
-    const run = new ScheduledRun({ ...task, tools: ["probe", "finish_task"],
-      requireAnyResultFrom: ["probe"] }, "start", 10000, false);
+  it("keeps a finish submitted alongside other work from authorizing delivery", async () => {
+    const run = new ScheduledRun({ ...task, tools: ["probe", "finish_task"] }, "start", 10000, false);
     const finish = run.tools().finish_task.execute!;
     const sender = vi.fn();
-    const probe = (value: string, error = false) => run.onStep([
-      { role: "assistant", content: [{ type: "tool-call", toolName: "probe", toolCallId: "p", input: {} }] },
-      { role: "tool", content: [{ type: "tool-result", toolName: "probe", toolCallId: "p",
-        output: { type: error ? "error-text" : "text", value } }] },
-    ]);
     try {
-      probe("[]");
-      probe("timed out", true);
-      probe('[{"type":"text","text":"MCP_TOOL_FAILED (isError=true)"},{"type":"text","text":"rate limited"}]');
-      expect(await finish(alert, { toolCallId: "bad", messages: [] })).toHaveProperty("error");
-      await expect(run.complete(sender)).rejects.toThrow("no successful source");
-      probe("fresh");
       await finish(alert, { toolCallId: "ok", messages: [] });
       run.onStep([{ role: "assistant", content: [
         { type: "tool-call", toolName: "probe", toolCallId: "extra", input: {} },
@@ -597,53 +582,45 @@ describe("Scheduled task chat", () => {
     } finally { run.history.close(); }
   });
 
-  it.each(['Section "main" not found in the content.', "MCP_TOOL_FAILED 403", "No content returned.", "📄 Content Warning: Page fetched but appears empty after conversion (https://example.org)"])(
-    "retains an incomplete check without sending, replacing the baseline or claiming coverage: %s", async text => {
-      const h = new TaskHistory(task.taskId, "start", false);
-      h.finish(alert, "dispatched");
-      h.close();
-      const watcher = { ...task, tools: ["probe", "finish_task"], requireAnyResultFrom: ["probe"] };
-      const run = new ScheduledRun(watcher, "check", 5000, false);
-      const send = vi.fn();
-      try {
-        run.onStep([
-          { role: "assistant", content: [{ type: "tool-call", toolName: "probe", toolCallId: "p", input: {} }] },
-          { role: "tool", content: [{ type: "tool-result", toolName: "probe", toolCallId: "p",
-            output: { type: "content", value: [{ type: "text", text }] } }] },
-        ]);
-        const finish = run.tools().finish_task.execute!;
-        const opts = { toolCallId: "id", messages: [] };
-        expect(await finish(alert, opts)).toHaveProperty("error");
-        expect(await finish({ ...silent, summary: "retry page two" }, opts)).toEqual({ finished: true });
-        await expect(run.complete(send)).rejects.toThrow("no successful source");
-        expect(send).not.toHaveBeenCalled();
-      } finally { run.history.close(); }
-      const next = new ScheduledRun(watcher, "later", 5000, true);
-      try {
-        expect(next.instruction).toContain('"lastDeliveredRun":1');
-        expect(next.instruction).toContain("retry page two");
-        expect(next.history.read().runs?.[0]).toMatchObject({ delivery: "incomplete", summary: "retry page two" });
-      } finally { next.history.close(); }
+  it.each(["offline", "available"] as const)("lets a legacy watcher start with an alternative while search is %s", async status => {
+    const search = "mcp.searxng.searxng_web_search";
+    const reader = "mcp.searxng.web_url_read";
+    const watcher = { ...task, tools: [search, reader, "finish_task"], requireAnyResultFrom: [search] };
+    const read = vi.fn(async () => 'Article quotes "Navigated to https://example.org/ (HTTP 403)". Service is back.');
+    const unused = vi.fn();
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        const i = ++calls;
+        if (i > 2) throw new Error("Unexpected retry");
+        return {
+          content: [{ type: "tool-call", toolCallId: "id" + i, toolName: i === 1 ? reader : "finish_task",
+            input: JSON.stringify(i === 1 ? {} : alert) }],
+          finishReason: { unified: "tool-calls", raw: "tool_calls" },
+          usage: { inputTokens: { total: 250 }, outputTokens: { total: 20 } }, warnings: [],
+        };
+      },
     });
-
-  it("keeps a private gap when a required tool is unavailable before the first step", async () => {
-    const model = new MockLanguageModelV4({});
     await configure(model);
-    vi.spyOn(McpService.getInstance(), "getTools").mockReturnValue({});
-    const name = "mcp.example.unavailable";
-    const watcher = { ...task, tools: [name, "finish_task"], requireAnyResultFrom: [name] };
-    const send = vi.fn();
-    await expect(CronAgent.getInstance().executeTaskAsync(watcher, send)).rejects.toThrow("required tools unavailable");
-    expect(send).not.toHaveBeenCalled();
-    const next = new TaskHistory(task.taskId, "after", true);
-    try {
-      expect(next.read().runs?.[0]).toMatchObject({ delivery: "incomplete", summary: "No required source was checked." });
-    } finally { next.close(); }
+    vi.spyOn(McpService.getInstance(), "getTools").mockReturnValue({
+      [reader]: tool({ inputSchema: z.object({}), execute: read }),
+      ...(status === "available" ? { [search]: tool({ inputSchema: z.object({}), execute: unused }) } : {}),
+    });
+    const send = vi.fn().mockResolvedValue("accepted");
+    await CronAgent.getInstance().executeTaskAsync(watcher, send);
+    const first = model.doGenerateCalls[0];
+    expect(first.toolChoice?.type).not.toBe("required");
+    const names = first.tools?.map(t => t.name) ?? [];
+    expect(names).toEqual(expect.arrayContaining([reader, "finish_task", "get_run_history"]));
+    expect(names.includes(search)).toBe(status === "available");
+    expect(read).toHaveBeenCalledOnce();
+    expect(unused).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledExactlyOnceWith(alert.message);
   });
 
   it("repairs a prose-only failed check with a private result and no further source calls", async () => {
     const name = "mcp.example.reader";
-    const watcher = { ...task, tools: [name, "finish_task"], requireAnyResultFrom: [name] };
+    const watcher = { ...task, tools: [name, "finish_task"] };
     const read = vi.fn(async () => "MCP_TOOL_FAILED 403");
     let step = 0;
     const model = new MockLanguageModelV4({
@@ -667,58 +644,26 @@ describe("Scheduled task chat", () => {
       [name]: tool({ inputSchema: z.object({}), execute: read }),
     });
     const send = vi.fn();
-    await expect(CronAgent.getInstance().executeTaskAsync(watcher, send)).rejects.toThrow("no successful source");
+    await CronAgent.getInstance().executeTaskAsync(watcher, send);
     expect(read).toHaveBeenCalledOnce();
     expect(send).not.toHaveBeenCalled();
     expect(model.doGenerateCalls[2].tools?.map(t => t.name)).toEqual(["finish_task"]);
     const next = new TaskHistory(task.taskId, "later", true);
     try {
-      expect(next.read().runs?.[0]).toMatchObject({ delivery: "incomplete", summary: "blocked at the first page" });
+      expect(next.read().runs?.[0]).toMatchObject({ delivery: "silent", summary: "blocked at the first page" });
     } finally { next.close(); }
   });
 
-  it("recovers a copied report with fresh work before a finish-only retry", async () => {
-    const probe = vi.fn(async () => "fresh result");
-    const name = "mcp.example.search";
-    const watcher = { ...task, tools: [name, "finish_task"], requireAnyResultFrom: [name] };
-    const h = new TaskHistory(task.taskId, "earlier", false);
-    h.finish(alert, "dispatched");
-    h.close();
-    let calls = 0;
-    const model = new MockLanguageModelV4({
-      doGenerate: async () => {
-        const i = ++calls;
-        const usage = { inputTokens: { total: 250 }, outputTokens: { total: 20 } };
-        if (i === 1 || i === 3) return {
-          content: [{ type: "text", text: JSON.stringify({ runId: 2, finish_task: alert }) }],
-          finishReason: { unified: "stop", raw: "stop" }, usage, warnings: [],
-        };
-        return {
-          content: [{ type: "tool-call", toolCallId: "id" + i, toolName: i === 2 ? name : "finish_task",
-            input: JSON.stringify(i === 2 ? {} : silent) }],
-          finishReason: { unified: "tool-calls", raw: "tool_calls" }, usage, warnings: [],
-        };
-      },
-    });
-    await configure(model);
-    vi.spyOn(McpService.getInstance(), "getTools").mockReturnValue({
-      [name]: tool({ inputSchema: z.object({}), execute: probe }),
-    });
-    const send = vi.fn();
-    const result = await CronAgent.getInstance().executeTaskAsync(watcher, send);
-    expect(result.text).toBe("stable");
-    expect(send).not.toHaveBeenCalled();
-    expect(probe).toHaveBeenCalledTimes(1);
-    const attempts = model.doGenerateCalls;
-    expect(attempts).toHaveLength(4);
-    expect(CronAgent.getInstance()["_providerInputTokens"]).toBe(250);
-    for (const attempt of attempts.slice(0, 2)) {
-      expect(attempt.tools?.map(t => t.name)).toEqual([name]);
-      expect(attempt.toolChoice?.type).toBe("required");
-    }
-    expect(attempts[2].tools?.map(t => t.name)).toContain("finish_task");
-    expect(attempts[3].tools?.map(t => t.name)).toEqual(["finish_task"]);
-    expect(attempts[3].toolChoice?.type).toBe("required");
+  it("leaves a watcher’s evidence decision to the agent without a source gate", async () => {
+    const legacy = { ...task, tools: ["mcp.example.reader", "finish_task"], requireAnyResultFrom: ["mcp.example.reader"] };
+    const run = new ScheduledRun(legacy, "check", 10000, true);
+    const send = vi.fn().mockResolvedValue("accepted");
+    try {
+      const finish = run.tools().finish_task.execute!;
+      expect(await finish(alert, { toolCallId: "f", messages: [] })).toEqual({ finished: true });
+      await run.complete(send);
+      expect(send).toHaveBeenCalledExactlyOnceWith(alert.message);
+    } finally { run.history.close(); }
   });
 
   it("runs the real SDK loop, retains silent turns, uses normal mid-run compaction and stops at finish", async () => {

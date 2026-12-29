@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type ToolExecutionOptions, type ToolSet } from "ai";
 import { createVerifyClaimEvidenceTool } from "../../src/tools/verify-claim-evidence.tool.js";
 import { createRunCodeTool } from "../../src/tools/run-code.tool.js";
@@ -94,8 +94,8 @@ describe("web research evidence verifier", () => {
   it("tracks separate fetched URLs without confusing concurrent result conversions", async () => {
     const store = new VariableStore();
     const wrapped = wrapToolSetWithVariables({ "mcp.searxng.web_url_read": {
-      execute: async (args: any) => ({ text: args.url.endsWith("blocked")
-        ? "MCP_TOOL_FAILED (403)" : "Y".repeat(5000) }),
+      execute: async (args: any) => args.url.endsWith("blocked")
+        ? { isError: true, text: "MCP_TOOL_FAILED (403)" } : { text: "Y".repeat(5000) },
       toModelOutput: ({output}: any) => ({ type: "content", value: [{type:"text",text:output.text}] }),
     } } as unknown as ToolSet, () => store);
     const tool = wrapped["mcp.searxng.web_url_read"];
@@ -111,6 +111,25 @@ describe("web research evidence verifier", () => {
     expect((tool.toModelOutput!({output:blocked} as any) as any).value[0].text).toContain("MCP_TOOL_FAILED");
   });
 
+  it("keeps literal failure examples in the retrieved article and retains its URL", async () => {
+    const store = new VariableStore();
+    const text = "MCP_TOOL_FAILED is a transport marker. PAGE_HTTP_ERROR and Website Error (403) are other examples.";
+    const name = "mcp.searxng.web_url_read";
+    const tool = wrapToolSetWithVariables({ [name]: {
+      execute: async () => ({ text }),
+      toModelOutput: () => ({ type: "content", value: [{ type: "text", text }] }),
+    } } as unknown as ToolSet, () => store)[name];
+    const input = { url, maxLength: text.length };
+    const output = await tool.execute!(input, noOptions);
+    const visible = await tool.toModelOutput!({ input, output, toolCallId: "article" });
+    expect(visible).toMatchObject({ value: [
+      { text }, { text: expect.stringContaining("Page limit reached") }, { text: expect.stringContaining("Saved") },
+    ] });
+    const [variable] = store.names();
+    expect(store.getSourceUrl(variable)).toBe(url);
+    expect(store.get(variable)).toBe(text);
+  });
+
   it("bundled research skill parses and describes evidence verification", async () => {
     const { resolve } = await import("node:path");
     const { parseSkillFrontmatterAsync, loadSkillInstructionsAsync } = await import("../../src/skills/parser.js");
@@ -123,11 +142,15 @@ describe("web research evidence verifier", () => {
     expect(instructions).not.toContain("PS4");
   });
 
-  it("attributes successfully navigated browser pages but never HTTP 403 pages", async () => {
+  it("uses browser navigation metadata, never HTTP codes in prose, to attribute pages", async () => {
     const store = new VariableStore();
+    const navigateTool = vi.fn()
+      .mockResolvedValueOnce({ structuredContent: { status: 200 }, content: [{ type: "text", text: "Example HTTP 403" }] })
+      .mockResolvedValueOnce({ structuredContent: { status: 403 }, content: [{ type: "text", text: "Example HTTP 200" }] })
+      .mockResolvedValueOnce({ content: [{ type: "text", text: "HTTP 200" }] })
+      .mockResolvedValueOnce({ isError: true, structuredContent: { status: 200 } });
     const tools = wrapToolSetWithVariables({
-      "mcp.stealth.browser_navigate": { execute: async (args: any) => ({ content: [{ type: "text", text:
-        args.url.includes("blocked") ? "PAGE_HTTP_ERROR (HTTP 403)" : "navigated (HTTP 200)" }] }) },
+      "mcp.stealth.browser_navigate": { execute: navigateTool },
       "mcp.stealth.browser_read_html": {
         execute: async () => ({ text: "z".repeat(5000) }),
         toModelOutput: ({output}: any) => ({ type: "content", value: [{ type: "text", text: output.text }] }),
@@ -148,6 +171,15 @@ describe("web research evidence verifier", () => {
     const blocked = JSON.parse(bad.value[0].text);
     expect(blocked.sourceUrl).toBeUndefined();
     expect(store.getSourceUrl(blocked.variable)).toBeUndefined();
+    const unconfirmed = "https://example.net/unknown";
+    await navigate(unconfirmed);
+    const unknown = await read();
+    expect(JSON.parse(unknown.value[0].text).sourceUrl).toBeUndefined();
+    expect(unknown.value[1].text).toContain(unconfirmed);
+    await navigate(url);
+    const error = await read();
+    expect(JSON.parse(error.value[0].text).sourceUrl).toBeUndefined();
+    expect(error.value).toHaveLength(1);
   });
 });
 

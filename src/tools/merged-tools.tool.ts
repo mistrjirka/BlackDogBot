@@ -2,7 +2,6 @@ import { tool, type Tool, type ToolExecutionOptions } from "ai";
 import { z } from "zod";
 import { resolveTimezone } from "../utils/time.js";
 import { deliveryFor, deliverySchema, deliverySettings } from "../utils/scheduled-policy.js";
-import { observationToolsSchema } from "../shared/schemas/cron.schemas.js";
 import { SchedulerService } from "../services/scheduler.service.js";
 
 import {
@@ -57,7 +56,6 @@ const scheduleCommon = {
   offsetFromDayStart: timePart.optional(),
   timezone: z.string().min(1).refine(tz => resolveTimezone(tz) === tz, "Use a valid IANA timezone").optional(),
   delivery: deliverySchema.optional(),
-  requireAnyResultFrom: observationToolsSchema,
   messageDedupEnabled: z.boolean().optional(),
   enabled: z.boolean().optional(),
 };
@@ -71,7 +69,7 @@ export const scheduleCreateTool = tool({
     kind: z.enum(["once", "daily", "interval"]).describe("daily for one run per day at a local hour and minute. interval for other repeating schedules."),
     name: z.string().trim().min(1),
     description: z.string().trim().min(1),
-    instructions: z.string().trim().min(1).describe("Self-contained job without main chat context. For watchers state sources and criteria, where to stop on the first run, what to compare with the last complete summary, when to alert and what to do if coverage is incomplete. For reminders give the reminder text."),
+    instructions: z.string().trim().min(1).describe("Self-contained job without main chat context. For watchers specify what to check afresh on each run, source restrictions, where to stop on the first run, what to compare with the last complete summary, when to alert and what to do if coverage is incomplete. For reminders give the reminder text."),
     tools: z.array(z.string().min(1)).optional().describe("Exact tools needed for the work. Omit for a simple reminder. Delivery and history are automatic."),
     delivery: deliverySchema,
     every: timePart.optional().describe("Interval duration between runs. A clock time belongs in offsetFromDayStart."),
@@ -80,7 +78,7 @@ export const scheduleCreateTool = tool({
   execute: async (input, options) => {
     const { kind, delivery, tools, ...fields } = input;
     if (!delivery) return { success: false, error: "Choose delivery: on_match, every_run or silent." };
-    const rest = { ...fields, ...deliverySettings(delivery, tools ?? [], fields.requireAnyResultFrom) };
+    const rest = { ...fields, ...deliverySettings(delivery, tools ?? []) };
     if (kind === "daily") {
       if (fields.hour === undefined || fields.minute === undefined) {
         return { success: false, error: "For daily provide hour and minute in local time." };
@@ -117,10 +115,10 @@ export const scheduleEditTool = tool({
   execute: async (input, options) => {
     const { kind, delivery, tools, ...fields } = input;
     const rest: typeof fields & { tools?: string[]; notifyUser?: boolean } = { ...fields };
-    if (delivery || tools || fields.requireAnyResultFrom?.length) {
+    if (delivery || tools) {
       const current = await SchedulerService.getInstance().getTaskAsync(fields.taskId);
       if (!current) return { success: false, error: "Task not found. Check get_timed." };
-      Object.assign(rest, deliverySettings(delivery ?? deliveryFor(current), tools ?? current.tools, fields.requireAnyResultFrom));
+      Object.assign(rest, deliverySettings(delivery ?? deliveryFor(current), tools ?? current.tools));
     }
     const schema = kind === "once" ? editOnceToolInputSchema : editIntervalToolInputSchema;
     const result = schema.safeParse(rest);

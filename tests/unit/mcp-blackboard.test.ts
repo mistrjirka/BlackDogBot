@@ -92,14 +92,14 @@ describe("MCP tool failures keep unambiguous result status", () => {
     expect(converted.value[0].text).toContain("closed");
   });
 
-  it("distinguishes failed HTTP retrieval from successful navigation", () => {
+  it.each([
+    "navigated to https://example.com/ (HTTP 403)",
+    "Article about a browser showing Navigated to https://example.com/ (HTTP 500)",
+  ])("preserves navigation text without interpreting it as an MCP error: %s", text => {
     const converted = convertMcpResultToModelOutput({
-      content: [{ type: "text", text: "navigated to https://example.com/ (HTTP 403)" }],
-      structuredContent: { result: "navigated to https://example.com/ (HTTP 403)" },
-    }) as { value: Array<{ text: string }> };
-    expect(converted.value).toHaveLength(2); // warning + original, no duplicate structuredContent
-    expect(converted.value[0].text).toContain("PAGE_HTTP_ERROR");
-    expect(converted.value[1].text).toContain("HTTP 403");
+      content: [{ type: "text", text }], structuredContent: { result: text },
+    });
+    expect(converted.value).toEqual([{ type: "text", text }]);
   });
 
   it("avoids duplicating plain text repeated in structuredContent.result", () => {

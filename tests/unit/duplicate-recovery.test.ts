@@ -44,6 +44,51 @@ describe("progress evaluation",()=>{
     });
   });
 
+  it.each([
+    "Execute the scheduled task according to your instructions.",
+    "[Scheduled workflow reminder] Read a current source.",
+    "End now with finish_task only.",
+  ])("reviews the saved goal instead of the synthetic turn: %s", async synthetic => {
+    const ask = mockReview("waiting");
+    const goal = "Check station 437." + " source details".repeat(155) + " Wait for a reopening.";
+    const messages: ModelMessage[] = [{ role: "user", content: synthetic }, ...history.slice(1)];
+    await new DuplicateLoopHandler(goal).handleAsync(loop, 3, messages, state());
+    const review = JSON.parse(String(ask.mock.calls[0][0].prompt));
+    expect(review.currentTask).toBe(goal);
+    expect(review.recent).toHaveLength(6);
+    expect(ask.mock.calls[0][0].prompt).not.toContain(synthetic);
+  });
+
+  it("passes the scheduled goal through the default SDK review path with bounded context", async () => {
+    const ask = mockReview("progress");
+    const goal = "Observe the station." + " details".repeat(1000) + " Stop on reopening.";
+    let calls = 0;
+    const model = new MockLanguageModelV4({ doGenerate: async () => {
+      const first = calls++ === 0;
+      return {
+        content: first ? [{ type: "tool-call" as const, toolName: "read", toolCallId: "three", input: "{}" }]
+          : [{ type: "text" as const, text: "done" }],
+        finishReason: first ? { unified: "tool-calls" as const, raw: "tool_calls" }
+          : { unified: "stop" as const, raw: "stop" },
+        usage: { inputTokens: { total: 200 }, outputTokens: { total: 10 } }, warnings: [],
+      };
+    } });
+    class Agent extends BaseAgentBase {
+      constructor() {
+        super({ maxSteps: 3, contextWindow: 32000 });
+        const read = tool({ inputSchema: z.object({}), execute: async () => ({ result: "pending" }) });
+        this._buildAgent(model, goal, { read }, { reviewTask: goal });
+      }
+      run() { return this._agent!.generate({ messages: history.slice(0, -2) }); }
+    }
+    expect((await new Agent().run()).text).toBe("done");
+    expect(ask).toHaveBeenCalledTimes(1);
+    const review = JSON.parse(String(ask.mock.calls[0][0].prompt));
+    expect(review.currentTask).toMatch(/^Observe the station.* … .*Stop on reopening[.]$/);
+    expect(review.currentTask.length).toBeLessThan(4100);
+    expect(review.originalTask).toBeUndefined();
+  });
+
   it("only stops after two attempted recoveries and a third stuck verdict",async()=>{
     const ask=mockReview("stuck");
     const handler=new DuplicateLoopHandler();

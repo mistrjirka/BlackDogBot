@@ -89,9 +89,6 @@ export const cronMessageHistorySchema = z.object({
     .datetime(),
 });
 
-export const observationToolsSchema = z.array(z.string().min(1)).optional()
-  .describe("For watchers, list permitted read tools. At least one must return a fresh result before finishing. Empty disables this check.");
-
 export const scheduledTaskSchema = z.object({
   taskId: z.string()
     .min(1),
@@ -108,7 +105,6 @@ export const scheduledTaskSchema = z.object({
     .array()
     .min(1)
     .describe("Tool names available to the task agent"),
-  requireAnyResultFrom: observationToolsSchema,
   schedule: scheduleSchema,
   notifyUser: z.boolean()
     .describe("Whether to send a Telegram notification when this task completes"),
@@ -139,8 +135,6 @@ export const scheduledTaskSchema = z.object({
   messageDedupEnabled: z.boolean()
     .default(true)
     .describe("Ask the task agent to avoid repeating unchanged alerts"),
-}).refine(task => task.requireAnyResultFrom?.every(name => task.tools.includes(name) &&
-  !["finish_task", "get_run_history", "send_message", "get_previous_message", "inspect_variable", "run_code", "verify_claim_evidence"].includes(name)) ?? true,
-  { path: ["requireAnyResultFrom"], message: "Choose observation tools from this task's tools" });
+});
 
 //#endregion Cron Schemas

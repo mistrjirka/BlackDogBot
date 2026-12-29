@@ -749,12 +749,6 @@ export function convertMcpResultToModelOutput(
   // ordinary-looking text body or an empty result. Do not present it as success.
   if (isError) {
     modelParts.unshift({ type: "text", text: "MCP_TOOL_FAILED (isError=true): This operation did not complete successfully. Read the error details below; check existing browser/session state before retrying." });
-  } else {
-    // Navigation can succeed while the requested web content is unavailable.
-    // A 403/429/5xx must not be mistaken for successful page retrieval.
-    const hasHttpFailure = modelParts.some((part) => part.type === "text" &&
-      /navigated to https?:\/\/[^\s]+ \(HTTP (?:4\d\d|5\d\d)\)/i.test(part.text));
-    if (hasHttpFailure) modelParts.unshift({ type: "text", text: "PAGE_HTTP_ERROR: Navigation completed, but the site returned an HTTP error. Requested content was NOT verified. Switch to another source or report access restrictions instead of repeatedly navigating this URL." });
   }
 
   // Many MCP servers include the same JSON both as text and structuredContent.

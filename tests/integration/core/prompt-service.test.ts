@@ -218,7 +218,8 @@ describe("PromptService", () => {
     expect(content).toContain("search_timed");
     expect(content).toContain("schedule_create");
     expect(content).toContain('skillName="scheduled-tasks"');
-    expect(content).toContain("requireAnyResultFrom");
+    expect(content).toContain("gather fresh evidence on each run");
+    expect(content).not.toContain("requireAnyResultFrom");
     expect(content).toContain("Each scheduled task has its own persistent chat");
     expect(content).toContain("save a summary even when silent");
     expect(content).toContain("on_match");
@@ -235,6 +236,8 @@ describe("PromptService", () => {
 
     expect(content).toContain("finish_task");
     expect(content).toContain("get_run_history");
+    expect(content).toContain("get fresh evidence on every run");
+    expect(content).toContain("try another permitted method");
     expect(content).toContain("Only search snippets were available.");
     expect(content).toContain("check the end");
     expect(content).not.toMatch(/add_interval|create_table|ask for guidance|write_file|ask for confirmation/i);

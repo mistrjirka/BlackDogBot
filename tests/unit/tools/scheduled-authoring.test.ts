@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { migrateLegacyTimedTask } from "../../../src/migrations/legacy-timed-tasks.js";
 import { verifyCronInstructionsAsync } from "../../../src/tools/cron-task-helper.js";
 import { conciseToolDescriptions } from "../../../src/agent/tool-descriptions.js";
 import { deliverySettings, deliveryFor, monitoringDefaults } from "../../../src/utils/scheduled-policy.js";
@@ -33,10 +34,15 @@ describe("scheduled task authoring", () => {
     expect(deliveryFor(deliverySettings(mode, []))).toBe(mode);
   });
 
-  it("includes explicitly required public reads without inferring other permissions", () => {
-    const read = "mcp.searxng.web_url_read";
-    const stored = deliverySettings("on_match", [], [read, read, "mcp.stealth.browser_click", "run_cmd", "write_file"]);
-    expect(stored.tools).toEqual([read, "finish_task"]);
+  it("loads an older watcher without requiring or granting an obsolete source tool", () => {
+    const tools = ["fetch_rss", "finish_task"];
+    const { task } = migrateLegacyTimedTask({
+      taskId: "watch", name: "Updates", instructions: "Check for new bulletins.",
+      schedule: { type: "interval", every: { hours: 1, minutes: 0 }, offsetFromDayStart: { hours: 0, minutes: 0 } },
+      tools, notifyUser: false, requireAnyResultFrom: ["mcp.searxng.web_url_read"],
+      createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
+    }, { defaultTimezone: "UTC" });
+    expect(task.tools).toEqual(tools);
   });
 
   it("treats a legacy send_message task as conditional", () => {
@@ -47,7 +53,9 @@ describe("scheduled task authoring", () => {
     const input = scheduleCreateTool.inputSchema.parse({
       kind: "daily", name: "Deals", description: "Tickets", instructions: "Alert on new fares",
       hour: 9, minute: 0, timezone: "Europe/Prague", delivery: "on_match", tools: ["fetch_rss", "run_code"],
+      requireAnyResultFrom: ["mcp.searxng.web_url_read", "run_cmd"],
     });
+    expect(input).not.toHaveProperty("requireAnyResultFrom");
     const scheduler = SchedulerService.getInstance();
     const list = vi.spyOn(scheduler, "getAllTasks").mockReturnValue([]);
     const save = vi.spyOn(scheduler, "addTaskAsync").mockResolvedValue(undefined);
@@ -88,7 +96,11 @@ describe("scheduled task authoring", () => {
     const get = vi.spyOn(scheduler, "getTaskAsync").mockResolvedValue(task);
     const update = vi.spyOn(scheduler, "updateTaskAsync").mockResolvedValue(undefined);
     try {
-      const input = scheduleEditTool.inputSchema.parse({ kind: "once", taskId: "test", tools: ["fetch_rss"], timezone: "UTC" });
+      const input = scheduleEditTool.inputSchema.parse({
+        kind: "once", taskId: "test", tools: ["fetch_rss"], timezone: "UTC",
+        requireAnyResultFrom: ["mcp.searxng.web_url_read", "run_cmd"],
+      });
+      expect(input).not.toHaveProperty("requireAnyResultFrom");
       await scheduleEditTool.execute!(input, { toolCallId: "edit", context: undefined, messages: [{
         role: "assistant", content: [{ type: "tool-call", toolCallId: "read", toolName: "get_timed", input: { taskId: "test" } }],
       }] });

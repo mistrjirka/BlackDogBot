@@ -30,7 +30,6 @@ export interface IBuildTaskRecordOptions {
   tools: string[];
   schedule: Schedule;
   notifyUser: boolean;
-  requireAnyResultFrom?: string[];
   messageDedupEnabled?: boolean;
 }
 
@@ -87,7 +86,6 @@ export function buildTaskRecord(options: IBuildTaskRecordOptions): IScheduledTas
     messageHistory: [],
     messageSummary: null,
     summaryGeneratedAt: null,
-    ...(options.requireAnyResultFrom && { requireAnyResultFrom: options.requireAnyResultFrom }),
     messageDedupEnabled: options.messageDedupEnabled ?? true,
   };
 }

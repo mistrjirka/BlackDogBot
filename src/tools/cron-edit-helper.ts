@@ -13,7 +13,6 @@ export interface ICronEditRequest {
   tools?: string[];
   notifyUser?: boolean;
   enabled?: boolean;
-  requireAnyResultFrom?: string[];
   messageDedupEnabled?: boolean;
 }
 
@@ -55,7 +54,6 @@ export async function executeCronEditAsync(options: ICronEditOptions): Promise<I
     if (request.tools !== undefined) patch.tools = request.tools;
     if (request.notifyUser !== undefined) patch.notifyUser = request.notifyUser;
     if (request.enabled !== undefined) patch.enabled = request.enabled;
-    if (request.requireAnyResultFrom !== undefined) patch.requireAnyResultFrom = request.requireAnyResultFrom;
     if (request.messageDedupEnabled !== undefined) patch.messageDedupEnabled = request.messageDedupEnabled;
     if (options.buildSchedule && options.scheduleRequested) patch.schedule = options.buildSchedule(existingTask);
     if (Object.keys(patch).length === 0) return { success: false, error: "No editable fields were provided." };

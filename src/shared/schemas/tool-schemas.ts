@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { observationToolsSchema } from "./cron.schemas.js";
 import { skillStateInfoSchema } from "./skill.schemas.js";
 import { MAX_DELEGATE_AGENT_OUTPUT_LENGTH } from "../constants.js";
 
@@ -389,7 +388,6 @@ export const addOnceToolInputSchema = z
     timezone: z.string().min(1).optional().describe("IANA timezone for the local date and time"),
     notifyUser: z.boolean()
       .describe("Whether to send a Telegram notification when this task completes (required)"),
-    requireAnyResultFrom: observationToolsSchema,
     messageDedupEnabled: z.boolean()
       .default(true)
       .optional()
@@ -444,7 +442,6 @@ export const addIntervalToolInputSchema = z.object({
     .describe("IANA timezone for schedule anchoring (e.g., Europe/Prague)"),
   notifyUser: z.boolean()
     .describe("Whether to send a Telegram notification when this task completes (required)"),
-  requireAnyResultFrom: observationToolsSchema,
   messageDedupEnabled: z.boolean()
     .default(true)
     .optional()
@@ -492,7 +489,6 @@ export const editOnceToolInputSchema = z
     enabled: z.boolean()
       .optional()
       .describe("Whether the task is enabled"),
-    requireAnyResultFrom: observationToolsSchema,
     messageDedupEnabled: z.boolean()
       .optional()
       .describe("Ask the task agent to avoid repeating unchanged alerts"),
@@ -559,7 +555,6 @@ export const editIntervalToolInputSchema = z.object({
   enabled: z.boolean()
     .optional()
     .describe("Whether the task is enabled"),
-  requireAnyResultFrom: observationToolsSchema,
   messageDedupEnabled: z.boolean()
     .optional()
     .describe("Ask the task agent to avoid repeating unchanged alerts"),

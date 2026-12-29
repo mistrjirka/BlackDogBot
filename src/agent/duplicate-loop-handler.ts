@@ -55,7 +55,7 @@ export function createDuplicateLoopAdviserPrompt(
   });
   return JSON.stringify({
     originalTask: originalTask && !userTask.startsWith(originalTask) ? excerpt(originalTask, 1200) : undefined,
-    currentTask: excerpt(userTask, 2048), duplicateCount,
+    currentTask: excerpt(userTask, 4096), duplicateCount,
     repeatedCalls: loopSignature.slice(0, 400), previousAdvice, recent });
 }
 
@@ -63,6 +63,8 @@ export class DuplicateLoopHandler {
   static readonly MAX_ATTEMPTS = 2;
 
   private readonly _logger = LoggerService.getInstance();
+
+  constructor(private readonly reviewTask?: string) {}
 
   async handleAsync(
     loop: IDuplicateToolCallLoopInfo, stepNumber: number, messages: ModelMessage[],
@@ -76,7 +78,8 @@ export class DuplicateLoopHandler {
       state.activeSignature = loop.canonicalSignature;
     }
     if (stepNumber < (state.nextReview ?? 0)) return EDuplicateLoopAction.Continue;
-    const task = latestUserTask(messages);
+    // Activation, workflow reminders and finish retries are synthetic user turns.
+    const task = this.reviewTask ?? latestUserTask(messages);
     if (!task) return EDuplicateLoopAction.Continue;
 
     // One bounded, tool-free review. A timeout is not evidence of a loop.
