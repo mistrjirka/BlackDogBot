@@ -47,6 +47,7 @@ export class ScheduledRun {
     return !!this.finish || (this.needsObservation && this.prematureFinishes >= 2);
   }
 
+  private reviewedCopy = false;
   finish?: Finish;
   steps = 0;
   hasToolCalls = false;
@@ -114,6 +115,14 @@ export class ScheduledRun {
           }
           if (value.notify && this.delivery === "silent") return { error: "Notifications disabled. Finish silently." };
           if (value.notify && !value.message.trim()) return { error: "A notification needs a message." };
+          if (value.notify && this.changesOnly && !this.reviewedCopy) {
+            const prior = this.history.copiedFrom(value.message);
+            if (prior !== undefined) {
+              this.reviewedCopy = true;
+              return { finished: false, review: "Nothing sent. The draft repeats the opening of a message already delivered in run #" +
+                prior + ". Compare against the delivered facts. Call finish_task alone again. Send only the new development, or use notify=false and an empty message if nothing changed. An actual recurrence may use the same wording." };
+            }
+          }
           this.finish = { summary: value.summary, notify: value.notify, message: value.notify ? value.message : "" };
           return { finished: true };
         },

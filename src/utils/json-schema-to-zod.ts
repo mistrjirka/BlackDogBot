@@ -65,9 +65,13 @@ function normalizeStrictObjectSchema(schema: JsonSchema): JsonSchema {
  * Returns z.unknown() for unsupported or invalid schemas.
  */
 export function jsonSchemaToZod(schema: JsonSchema | undefined | null): z.ZodType {
-  if (!schema || typeof schema !== "object") {
-    return z.unknown();
-  }
+  if (!schema || typeof schema !== "object") return z.unknown();
+  const result = convertSchema(schema);
+  return typeof schema.description === "string" && schema.description.trim()
+    ? result.describe(schema.description) : result;
+}
+
+function convertSchema(schema: JsonSchema): z.ZodType {
 
   // MCP servers often wrap an enum and null in anyOf. Keep both choices
   // visible to the model and validate the same choices before execution.
@@ -103,8 +107,14 @@ export function jsonSchemaToZod(schema: JsonSchema | undefined | null): z.ZodTyp
       return z.string();
 
     case "number":
-    case "integer":
-      return z.number();
+    case "integer": {
+      let number = type === "integer" ? z.number().int() : z.number();
+      if (typeof schema.minimum === "number") number = number.min(schema.minimum);
+      if (typeof schema.maximum === "number") number = number.max(schema.maximum);
+      if (typeof schema.exclusiveMinimum === "number") number = number.gt(schema.exclusiveMinimum);
+      if (typeof schema.exclusiveMaximum === "number") number = number.lt(schema.exclusiveMaximum);
+      return number;
+    }
 
     case "boolean":
       return z.boolean();

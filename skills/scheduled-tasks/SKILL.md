@@ -30,3 +30,5 @@ For a change alert, give one example when the distinction is subtle. If the arri
 Mentally test a match whose title lacks expected keywords, an unchanged item, and an inaccessible source. Make their outcomes clear. For example, a restored service can update yesterday's incident under the same ID. Check its current status, alert on the requested transition once, and keep an unreadable status page unresolved.
 
 Compare the saved schedule, timezone, delivery and instructions with the request using `get_timed`. After a timeout, look it up before retrying. Do not run or deliver a live test unless requested.
+
+For web monitors, distinguish discovery from reading. Where possible, include a reader for original links and a fallback for inaccessible reports. For example, an unreadable list is a coverage gap even if web search works. An indexed post proves neither freshness nor completeness. Ask for the publication time and only the changed value when relevant. The runner receives monitoring guidance automatically. Avoid embedding stale access errors or copying this workflow into the task.

@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import type { ModelMessage } from "ai";
+import { extractLastAssistantToolCalls } from "../utils/tool-call-tracker.js";
+
 /** Use the final tool names exposed to this invocation, including legacy schedule aliases. */
 export function buildWebResearchRoutingInstruction(toolNames: readonly string[]): string {
   const available = new Set(toolNames);
@@ -24,6 +28,9 @@ export function buildWebResearchRoutingInstruction(toolNames: readonly string[])
     ? `2. READ with ${reader}. Copy the exact URL from the task or a result, including query parameters unless explicitly instructed to remove them. Use the reader's pagination options without editing the URL.`
     : "2. READ the relevant page with an available reader. Check that it returned the requested content.");
 
+  if (search && available.has("mcp.searxng.web_url_read")) {
+    instructions.push("For public X searches use site:x.com inurl:status and relevant local terms. Open individual post links. A list widget alone supplies no posts. Indexed results may lag.");
+  }
   if (open && navigate && read) {
     instructions.push(`3. ESCALATE for blocked or dynamic pages. If the browser is closed, call ${open} first and check it succeeded. Then call ${navigate} with the source URL and ${read} in the same browser.`);
     if (read.endsWith(".browser_read_text") && available.has("mcp.stealth.browser_read_html")) {
@@ -64,4 +71,22 @@ export function buildScheduledToolGuidance(toolNames: readonly string[]): string
     advice.push(buildWebResearchRoutingInstruction(toolNames));
   }
   return advice.join("\n");
+}
+
+// Only use a trusted bundled excerpt. User-managed skills remain advisory
+// and require the job's explicit tool permissions. Never gate finish on a read.
+export function scheduledResearchReminder(names: string[]) {
+  const search = names.find(name => name === "mcp.searxng.searxng_web_search" || name === "searxng");
+  if (!search || !names.some(name => ["mcp.searxng.web_url_read", "mcp.scrapling.browser_fetch_once",
+    "mcp.stealth.browser_read_text", "mcp.playwright.browser_navigate"].includes(name))) return undefined;
+  let shown = false;
+  return (messages: ModelMessage[]): string | undefined => {
+    if (shown || !extractLastAssistantToolCalls(messages).some(c => c.name === search)) return undefined;
+    shown = true;
+    try {
+      return readFileSync(new URL("../../skills/web-research/references/monitoring.md", import.meta.url), "utf8").trim();
+    } catch {
+      return "Check relevant original reports within the task scope. Record gaps privately.";
+    }
+  };
 }

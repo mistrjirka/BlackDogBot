@@ -352,3 +352,16 @@ describe("createOutputZodSchema", () => {
     ).toBe(false);
   });
 });
+
+it("keeps optional MCP descriptions and rejects invalid reader limits", () => {
+  const input = jsonSchemaToZod({type:"object", properties:{
+    section:{type:"string",description:"A heading, not a selector"},
+    limit:{type:"integer", minimum:1, maximum:20, description:"Page size"},
+  }});
+  expect(asSchema(input).jsonSchema).toMatchObject({properties:{
+    section:{description:"A heading, not a selector"},
+    limit:{minimum:1,maximum:20,description:"Page size"},
+  }});
+  for (const limit of [0, 3.1, 21]) expect(input.safeParse({limit}).success).toBe(false);
+  expect(input.parse({limit:5})).toEqual({limit:5});
+});

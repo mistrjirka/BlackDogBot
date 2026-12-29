@@ -114,6 +114,8 @@ const TOKEN_ESTIMATE_CORRECTION_WEIGHT: number = 0.30;
 interface AgentBuildOptions {
   /** Limit the first step of a scheduled check or its final repair. */
   firstStepTools?: string[];
+  /** One workflow hint in the active run. Never write it into task history. */
+  stepGuidance?: (messages: ModelMessage[]) => string | undefined;
   onStepAsync?: OnStepCallback;
   getExtraTools?: () => ToolSet | null;
   extraTools?: ToolSet;
@@ -944,7 +946,10 @@ export abstract class BaseAgentBase {
           };
         }
 
-        const recovery = recovered ? { messages } : {};
+        const hint = stepNumber > 0 && !recovered ? options.stepGuidance?.(messages) : undefined;
+        const recovery = hint
+          ? { messages: [...messages, { role: "user" as const, content: "[Scheduled workflow reminder] " + hint }] }
+          : recovered ? { messages } : {};
         const effectiveInstructions = instructions;
 
         // When extra tools are active, inject the creation mode guide into the instructions

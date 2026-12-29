@@ -52,6 +52,18 @@ export class TaskHistory {
   private readonly db: Database.Database;
   private readonly id: number | null;
   private readonly checkpoint: number;
+  private readonly sent = new Map<number, string>();
+
+  // Only flag literal reuse from the comparison context. A returning condition
+  // can legitimately repeat the same text, so this never decides delivery.
+  copiedFrom(message: string): number | undefined {
+    const draft = message.trim();
+    const prefix = draft.slice(0, 160);
+    for (const [id, prior] of this.sent) {
+      if (draft === prior || (prefix.length === 160 && prior.startsWith(prefix))) return id;
+    }
+    return undefined;
+  }
   readonly activation: string;
 
   constructor(taskId: string, activation: string, dryRun: boolean) {
@@ -172,6 +184,7 @@ export class TaskHistory {
   /** Present observations as data in the current request. Replaying summaries
    * as assistant replies teaches the model to print fake completion records. */
   context(budget: number, changesOnly = false): string {
+    this.sent.clear();
     if (budget <= 0) return "";
     const records = new Map<number, string>();
     const render = () => {
@@ -216,6 +229,7 @@ export class TaskHistory {
       // For change alerts, compare older deliveries with what the user actually
       // received. A queued retry must not be sent again or treated as delivered.
       const sent = row.delivery === "dispatched" && message.length > 0;
+      if (changesOnly && sent) this.sent.set(row.id, message.trim());
       const compact = changesOnly && sent && row.id !== checkpoint;
       const note = row.delivery === "queued" ? "\nQueued for retry. Do not resend: " + message
         : row.delivery === "partial" ? "\nOnly some recipients received this. Do not rebroadcast: " + message
@@ -234,6 +248,7 @@ export class TaskHistory {
         }
         if (excerpt) continue;
       }
+      this.sent.delete(row.id);
       records.delete(row.id);
       if (row.id !== dispatched?.id || !records.size) break;
     }

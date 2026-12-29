@@ -6,7 +6,7 @@ const claimSchema = z.object({
   claim: z.string().min(5).max(450).describe("Concrete factual claim being checked; one assertion per item."),
   sourceVariable: z.string().min(1).max(155).describe("Name of saved actual source or derived excerpt, not a search-snippet variable."),
   exactQuote: z.string().min(12).max(1100).describe("Verbatim passage from the retrieved source. A matching quote is NOT proof of the conclusion."),
-  claimedPlatform: z.enum(["PS4", "PS5", "other"]).optional().describe("Only when the claim concerns a specific console. Use other for unrelated topics."),
+  claimedPlatform: z.string().trim().min(1).max(64).optional().describe("Optional product or platform identifier in the claim. Check version and scope yourself."),
 });
 
 const inputSchema = z.object({ claims: z.array(claimSchema).min(1).max(5) });
@@ -24,7 +24,7 @@ function normalizeText(value: string): string {
 /** Deterministic proof that a quote exists; never presents entailment as machine-verified. */
 export function createVerifyClaimEvidenceTool(getStore: () => VariableStore | null) {
   return tool({
-    description: "Check proposed research claims against exact passages in previously retrieved blackboard source content. Flags missing quotes and explicit PS4/PS5 mismatches; preserves the actual retrieved source URL. A FOUND quote does NOT prove the claim or its implications. Use for consequential/uncertain claims before answering; evaluate entailment yourself. Returns a saved evidence ledger variable.",
+    description: "Check proposed research claims against exact passages in previously retrieved blackboard source content. Flags missing quotes and different numbered models in a product family; preserves the actual retrieved source URL. A FOUND quote does NOT prove the claim or its implications. Use for consequential/uncertain claims before answering; evaluate entailment yourself. Returns a saved evidence ledger variable.",
     inputSchema,
     execute: async ({ claims }: z.infer<typeof inputSchema>) => {
       const store = getStore();
@@ -48,17 +48,19 @@ export function createVerifyClaimEvidenceTool(getStore: () => VariableStore | nu
         const rawText = typeof source === "string" ? source : JSON.stringify(source);
         const haystack = normalizeText(rawText);
         const quote = normalizeText(exactQuote);
-        const quoteFound = haystack.includes(quote);
-        // Only an explicit opposite-platform name inside the actual quoted
-        // passage is flagged; missing platform names do not prove a match.
-        const scopeMismatch = quoteFound && (claimedPlatform === "PS4" && /\bPS5\b/i.test(quote) && !/\bPS4\b/i.test(quote)
-          || claimedPlatform === "PS5" && /\bPS4\b/i.test(quote) && !/\bPS5\b/i.test(quote));
+        const quoteFound = quote.length > 0 && haystack.includes(quote);
+        // A different numbered model in the same family is a warning, not proof.
+        const id = claimedPlatform?.toLowerCase();
+        const family = id?.match(/^([a-z]+)\d+$/)?.[1];
+        const mentioned: string[] = quote.toLowerCase().match(/\b[a-z]+\d+\b/g) ?? [];
+        const scopeMismatch = quoteFound && !!family && !!id && !mentioned.includes(id)
+          && mentioned.some(token => token.match(/^[a-z]+/)?.[0] === family);
         const status = !quoteFound ? "quote_not_found" : scopeMismatch ? "scope_mismatch"
           : !sourceUrl ? "source_unattributed" : "passage_found";
         return { claim, sourceVariable, originalVariable, sourceUrl, status, quoteFound,
           quotedPassage: quoteFound ? quote : undefined,
           note: !quoteFound ? "Quote not found in this saved response. Check that the selected variable contains the relevant page or section."
-            : scopeMismatch ? "Quoted evidence explicitly concerns the other console. It cannot prove this platform claim."
+            : scopeMismatch ? "The passage names a different model in the same family. Check which one the claim concerns."
               : !sourceUrl ? "Exact quote exists but source URL is untracked. No semantic entailment or provenance verification."
                 : "Exact passage exists in a URL-attributed source; this does not establish that the passage entails the claim.",
         };

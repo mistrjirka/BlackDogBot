@@ -202,6 +202,67 @@ describe("Scheduled task chat", () => {
     h.close();
   });
 
+  it("gives a search watcher one late research reminder without requiring any number of reads", async () => {
+    const name = "mcp.searxng.searxng_web_search";
+    const reader = "mcp.searxng.web_url_read";
+    const watcher = { ...task, tools: [name, reader, "finish_task"], requireAnyResultFrom: [name] };
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        const i = ++calls;
+        if (i > 3) throw new Error("Unexpected retry");
+        return {
+          content: [{ type: "tool-call", toolCallId: "id" + i, toolName: i < 3 ? name : "finish_task",
+            input: JSON.stringify(i < 3 ? { query: "query " + i } : silent) }],
+          finishReason: { unified: "tool-calls", raw: "tool_calls" },
+          usage: { inputTokens: { total: 250 }, outputTokens: { total: 20 } }, warnings: [],
+        };
+      },
+    });
+    await configure(model);
+    const read = vi.fn();
+    vi.spyOn(McpService.getInstance(), "getTools").mockReturnValue({
+      [name]: tool({ inputSchema: z.object({query:z.string()}), execute: async () => "Two search results" }),
+      [reader]: tool({ inputSchema: z.object({}), execute: read }),
+    });
+    const send = vi.fn();
+    await CronAgent.getInstance().executeTaskAsync(watcher, send);
+    const prompts = model.doGenerateCalls.map(c => JSON.stringify(c.prompt));
+    expect(prompts[0]).not.toContain("Scheduled workflow reminder");
+    expect(prompts[1]).toContain("distinguish discovery from reading");
+    // The SDK retains the hint in the running context. No fresh insertion
+    // or side effect is allowed on subsequent searches.
+    expect(prompts[2].match(/Scheduled workflow reminder/g)).toHaveLength(1);
+    expect(prompts[2].lastIndexOf("query 2")).toBeGreaterThan(prompts[2].indexOf("Scheduled workflow reminder"));
+    expect(read).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("lets the same watcher reconsider a copied opening once without suppressing a real recurrence", async () => {
+    const old = { ...alert, message: "Earlier status. ".repeat(15) + "Platform 2." };
+    const previous = new TaskHistory(task.taskId, "first", false);
+    previous.finish(old, "dispatched");
+    previous.close();
+    for (const choice of [silent, old, { ...alert, message: "Platform 3." }]) {
+      const job = new ScheduledRun(task, "again", 5000, true);
+      const send = vi.fn().mockResolvedValue("accepted");
+      try {
+        const finish = job.tools().finish_task.execute!;
+        const opts = { toolCallId: "review", messages: [] };
+        expect(await finish({ ...old, message: old.message + " More text." }, opts)).toMatchObject({finished:false});
+        expect(job.shouldStop).toBe(false);
+        expect(await finish(choice, opts)).toMatchObject({finished:true});
+        await job.complete(send);
+        if (choice.notify) expect(send).toHaveBeenCalledExactlyOnceWith(choice.message);
+        else expect(send).not.toHaveBeenCalled();
+      } finally { job.history.close(); }
+    }
+    const report = new ScheduledRun({ ...task, notifyUser: true }, "daily", 5000, true);
+    try {
+      expect(await report.tools().finish_task.execute!(old, {toolCallId: "daily", messages: []})).toMatchObject({finished:true});
+    } finally { report.history.close(); }
+  });
+
   it("passes the model's Markdown unchanged from a web watcher to Telegram and history", async () => {
     const name = "mcp.searxng.searxng_web_search";
     const watcher = { ...task, tools: [name, "finish_task"], requireAnyResultFrom: [name] };
@@ -469,7 +530,7 @@ describe("Scheduled task chat", () => {
     } finally { run.history.close(); }
   });
 
-  it.each(["MCP_TOOL_FAILED 403", "No content returned.", "📄 Content Warning: Page fetched but appears empty after conversion (https://example.org)"])(
+  it.each(['Section "main" not found in the content.', "MCP_TOOL_FAILED 403", "No content returned.", "📄 Content Warning: Page fetched but appears empty after conversion (https://example.org)"])(
     "retains an incomplete check without sending, replacing the baseline or claiming coverage: %s", async text => {
       const h = new TaskHistory(task.taskId, "start", false);
       h.finish(alert, "dispatched");
