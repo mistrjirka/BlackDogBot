@@ -5,7 +5,8 @@ import type { MessageSender } from "../tools/index.js";
 import { finishSchema, TaskHistory, type Finish } from "../services/task-history.js";
 import { VariableStore } from "../utils/variable-store.js";
 import { deliveryFor, monitoringDefaults } from "../utils/scheduled-policy.js";
-import { alertSchema, formatAlert, usesAlertItems } from "./scheduled-alert.js";
+import { alertSchema, AlertSources, usesAlertItems } from "./scheduled-alert.js";
+import { hasWebResearchTools } from "./web-research-routing.js";
 import { extractLastAssistantToolCalls } from "../utils/tool-call-tracker.js";
 
 // Inspect the SDK result, never the model's description of what it did.
@@ -35,6 +36,8 @@ export class ScheduledRun {
   messages: ModelMessage[] = [];
   readonly instruction: string;
   private readonly sources: ReadonlySet<string>;
+  private readonly alertSources = new AlertSources();
+  private readonly taskName: string;
   private observed = false;
   private completed = false;
   private prematureFinishes = 0;
@@ -58,6 +61,7 @@ export class ScheduledRun {
 
   constructor(task: IScheduledTask, activation: string, budget: number, dryRun: boolean,
     private readonly trace?: ITraceCollector) {
+    this.taskName = task.name;
     this.sources = new Set(task.requireAnyResultFrom);
     this.structuredAlert = usesAlertItems(task);
     this.canNotify = deliveryFor(task) !== "silent";
@@ -89,6 +93,17 @@ export class ScheduledRun {
     // Save each captured value with the step that created it, once.
     const values = this.variables.names().filter(name => !this.archived.has(name));
     const captured = values.map(name => ({ name, value: this.variables.get(name) }));
+    if (this.structuredAlert) {
+      for (const call of calls) {
+        if (call.name !== "fetch_rss" && !hasWebResearchTools([call.name])) continue;
+        if (!call.isError && hasResult(call.result)) this.alertSources.record(call.result, call.input.url);
+      }
+      for (const { name, value } of captured) {
+        if (this.variables.getSourceKind(name) !== "derived") {
+          this.alertSources.record(value, this.variables.getSourceUrl(name));
+        }
+      }
+    }
     this.history.record(this.steps, calls, captured);
     for (const name of values) this.archived.add(name);
     for (const call of calls) {
@@ -117,7 +132,7 @@ export class ScheduledRun {
         execute: async ({ summary, notify, message, items }) => {
           if (!notify) return this.submit({ summary, notify, message: "" });
           if (!message || !items?.length) return { error: "Supply a headline in message and the new changes in items. Use notify=false for silence." };
-          return this.submit({ summary, notify, message: formatAlert(message, items) });
+          return this.submit({ summary, notify, message: this.alertSources.render(this.taskName, message, items) });
         },
       }) : tool({
         description: description + " Only message can be sent.",

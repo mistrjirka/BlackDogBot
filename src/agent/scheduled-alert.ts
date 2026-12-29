@@ -41,7 +41,37 @@ function literal(text: string): string {
   return text.replace(/\s+/gu, " ").trim().replace(/[\\`*_~[\]<>|]/g, "\\$&");
 }
 
-export function formatAlert(lead: string, items: NonNullable<z.infer<typeof alertSchema>["items"]>): string {
+type AlertItems = NonNullable<z.infer<typeof alertSchema>["items"]>;
+
+// Only link destinations observed during this run. A URL match says nothing
+// about the truth of a claim or whether the underlying page was readable.
+export class AlertSources {
+  private readonly links = new Set<string>();
+
+  record(value: unknown, page?: unknown): void {
+    const base = typeof page === "string" && page && isSourceLink(page) ? page : undefined;
+    if (base) this.links.add(new URL(base).href);
+    const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
+    for (const match of text.matchAll(/https?:\/\/[^\s<>"'\\]+|\]\(([^)\s]+)\)/gi)) {
+      const raw = match[1] ?? match[0].replace(/[.,;)]+$/, "");
+      if (!base && !isSourceLink(raw)) continue;
+      try {
+        this.links.add(new URL(raw.replaceAll("&amp;", "&"), base).href);
+      } catch { /* malformed link in the source */ }
+    }
+  }
+
+  render(taskName: string, lead: string, items: AlertItems): string {
+    const checked = items.map((item): AlertItems[number] => {
+      if (item.url && this.links.has(new URL(item.url).href)) return item;
+      return { ...item, url: "", basis: item.basis === "snippet" ? "snippet" : "indirect" };
+    });
+    const heading = checked.every(item => item.basis === "direct") ? lead : taskName;
+    return formatAlert(heading, checked);
+  }
+}
+
+export function formatAlert(lead: string, items: AlertItems): string {
   const bullets = items.map(item => {
     const name = literal(item.source ?? "");
     const url = item.url ? new URL(item.url) : undefined;

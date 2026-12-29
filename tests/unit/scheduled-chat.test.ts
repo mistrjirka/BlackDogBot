@@ -8,7 +8,7 @@ import { scheduledTaskSchema } from "../../src/shared/schemas/cron.schemas.js";
 import { MockLanguageModelV4 } from "ai/test";
 import { writeTestConfigAsync } from "../helpers/test-config.js";
 import { CronAgent } from "../../src/agent/cron-agent.js";
-import { alertSchema, formatAlert, formatTaskProblem, usesAlertItems } from "../../src/agent/scheduled-alert.js";
+import { alertSchema, AlertSources, formatAlert, formatTaskProblem, usesAlertItems } from "../../src/agent/scheduled-alert.js";
 import { ScheduledRun } from "../../src/agent/scheduled-run.js";
 import { migrateTaskHistory } from "../../src/migrations/task-history.js";
 import { connect } from "@lancedb/lancedb";
@@ -189,6 +189,12 @@ describe("Scheduled task chat", () => {
       const options = { toolCallId: "done", messages: [] };
       await expect(finish(alert, options)).resolves.toHaveProperty("error");
       expect(run.finish).toBeUndefined();
+      const toolName = "mcp.searxng.web_url_read";
+      run.onStep([
+        { role: "assistant", content: [{ type: "tool-call", toolName, toolCallId: "read", input: { url: "https://rail.example/" } }] },
+        { role: "tool", content: [{ type: "tool-result", toolName, toolCallId: "read",
+          output: { type: "text", value: "[Aurora](/1) and https://rail.example/2" } }] },
+      ]);
       await finish({ ...alert, message: "Sleeper deals", items: [
         { text: "€95 → €70", basis: "direct", source: "Aurora", when: "09:00", url: "https://rail.example/1" },
         { text: "€99 → €75", basis: "direct", source: "NightJet", url: "https://rail.example/2" },
@@ -237,6 +243,16 @@ describe("Scheduled task chat", () => {
     const text = formatAlert(value.message, value.items!);
     expect(text).toContain("[rail.example](https://rail.example/1) · Search snippet · Opening delayed");
     expect(text).toContain("- Unconfirmed · Service may resume tomorrow");
+  });
+
+  it("keeps the original source URL and prevents an invented link or overconfident heading", () => {
+    const sources = new AlertSources();
+    sources.record([{ url: "https://news.example/1234" }]);
+    const text = sources.render("Transit", "All verified", [
+      { text: "A", basis: "snippet", url: "https://news.example/1234" },
+      { text: "B", basis: "direct", url: "https://news.example/123" },
+    ]);
+    expect(text).toBe("**Transit**\n\n- [news.example](https://news.example/1234) · Search snippet · A\n- Unconfirmed · B");
   });
 
   it("shows a compact local failure without dumping task ids or code blocks", () => {
