@@ -4,6 +4,10 @@
 
 Use `upgrade.py` for an existing bot. `install.sh` remains a fresh-install command and does not replace an existing configuration.
 
+## Owner-initiated Telegram upgrade
+
+On an existing guarded `blackdogbot.service` user installation, configure the [Telegram owner](commands.md#owner-and-updates) and send `/update`. The update runs in the separate `blackdogbot-update.service` user unit. It checks the confirmed stable commit again, tests a candidate with frozen dependencies, and waits up to 15 minutes for an idle window. The supervisor uses the normal backup, startup and rollback checks. Containers stay unchanged. Use `/update_status` to read the last reported phase. If the service manager interrupted an update, inspect the existing upgrade journal before retrying. Telegram cannot resume an unfinished operation.
+
 ## Normal upgrade
 
 Run commands as the account that owns the bot and its data. Python 3.9 or newer, Node.js 22.13.0 or newer, the release's exact pnpm version, Git, and a working systemd user manager are required. The upgrader checks these before stopping the bot.
@@ -11,8 +15,8 @@ Run commands as the account that owns the bot and its data. Python 3.9 or newer,
 From a current source checkout:
 
 ```sh
-pnpm upgrade:bot -- plan --revision v0.4.1
-pnpm upgrade:bot -- apply --revision v0.4.1
+pnpm upgrade:bot -- plan --revision v0.5.0
+pnpm upgrade:bot -- apply --revision v0.5.0
 ```
 
 A version tag is resolved to a full commit before preparation. A full 40-character commit SHA is also accepted. Branch names such as `main` are rejected. Without `--revision`, the upgrader selects the latest published stable GitHub release. If that lookup fails, provide an explicit reviewed tag or SHA. A nonstandard Git origin always requires an explicit revision.
@@ -26,7 +30,7 @@ python3 scripts/upgrade.py plan \
   --repo /absolute/path/to/BlackDogBot \
   --scope user --unit blackdogbot.service \
   --data-dir /home/YOUR_USER/.blackdogbot \
-  --revision v0.4.1
+  --revision v0.5.0
 ```
 
 Use the same options with `apply`. If automatic discovery finds more than one service or data directory, it stops and requests these specific options.
@@ -36,15 +40,15 @@ Use the same options with `apply`. If automatic discovery finds more than one se
 Older versions do not contain this command. Download the standalone script from a reviewed release. It requires only Python's standard library before it prepares the release:
 
 ```sh
-mkdir -m 700 blackdogbot-upgrade-v0.4.1
-cd blackdogbot-upgrade-v0.4.1
+mkdir -m 700 blackdogbot-upgrade-v0.5.0
+cd blackdogbot-upgrade-v0.5.0
 curl --fail --location --output blackdogbot-upgrade.py \
-  https://github.com/mistrjirka/BlackDogBot/releases/download/v0.4.1/blackdogbot-upgrade.py
+  https://github.com/mistrjirka/BlackDogBot/releases/download/v0.5.0/blackdogbot-upgrade.py
 curl --fail --location --output SHA256SUMS \
-  https://github.com/mistrjirka/BlackDogBot/releases/download/v0.4.1/SHA256SUMS
+  https://github.com/mistrjirka/BlackDogBot/releases/download/v0.5.0/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-python3 blackdogbot-upgrade.py plan --repo /absolute/path/to/BlackDogBot --revision v0.4.1
-python3 blackdogbot-upgrade.py apply --repo /absolute/path/to/BlackDogBot --revision v0.4.1
+python3 blackdogbot-upgrade.py plan --repo /absolute/path/to/BlackDogBot --revision v0.5.0
+python3 blackdogbot-upgrade.py apply --repo /absolute/path/to/BlackDogBot --revision v0.5.0
 ```
 
 Use a Git checkout as `--repo`. GitHub's automatic source archives do not contain the Git metadata that the upgrade process needs. The script leaves that checkout on its existing branch and creates separate detached worktrees for prepared releases.

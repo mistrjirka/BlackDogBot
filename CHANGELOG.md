@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.0
+
+- Configure `telegram.ownerId` for management commands. Owners can check stable releases with `/update`, confirm the exact commit privately and follow progress with `/update_status`. The update waits for an idle service and uses guarded activation.
+- Read individual public X posts through oEmbed without signing in. Search depends on public indexing. Full list feeds remain unavailable without credentials.
+- Show titles, complete links and engine warnings together for typical SearXNG results. Preserve tool parameter descriptions and limits. Remind scheduled researchers to check underlying reports without imposing a fixed format or read count.
+- Keep recent checkpoints and delivered changes in context. Record Telegram delivery by destination and reconcile queued retries. Long tool errors and missing sections no longer count as successful reads.
+- Prevent reminders more than 24 days away from firing immediately. Validate the build before reusing a release candidate.
+
 ## v0.4.1
 
 - Let scheduled tasks write free-form Markdown in `finish_task.message`. The agent chooses the layout and describes source quality. The bot no longer enforces a fixed item format or filters links.

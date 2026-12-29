@@ -101,7 +101,15 @@ recovery because the bot may already have produced external effects.
 Container updates are skipped by default by this entry point. Optional container
 upgrades use separate canary checks and service-local rollback.
 
-BlackDogBot checks GitHub for stable releases at startup and every six hours when a known private Telegram chat has full access and notifications enabled. Each eligible chat gets one alert per newer version with a link to the release. The bot remembers deliveries across restarts. Use `/notifications_enable` or `/notifications_disable` to control both scheduled alerts and release alerts. Installing an update remains a separate step.
+BlackDogBot checks GitHub for stable releases at startup and every six hours when a known private Telegram chat has full access and notifications enabled. Each eligible chat gets one alert per newer version with a link to the release. The bot remembers deliveries across restarts. Use `/notifications_enable` or `/notifications_disable` to control both scheduled alerts and release alerts. Installation requires confirmation.
+
+For Telegram administration, set `telegram.ownerId` to your numeric user ID as a quoted string in `config.yaml` and restart the bot. Without it, management commands are disabled. See [owner setup](docs/commands.md#owner-and-updates). In a private owner chat, send `/update`, review the stable version, release notes and commit, then tap **Install** within five minutes. Check `/update_status` for progress. This requires a guarded systemd user service and the official repository. Active work can delay installation. `/update_prompts` only resets prompts.
+
+### Public X posts and scheduled research
+
+Existing SearXNG web tools gain public post reading with this application update on Linux x86-64 and ARM64. No additional container, account, API key or environment flag is needed. Search for public posts with `site:x.com inurl:status` plus your topic, then open a post link. The reader asks [X oEmbed](https://docs.x.com/x-for-websites/oembed-api) for public text and falls back to the normal reader. Embedded text can be shortened. Results can lag and this does not provide a complete X search, list feed, replies or private content.
+
+For scheduled research, enable search and a page reader. Search previews show titles, links and engine warnings when available. The bot keeps full results for follow-up. At the first search it supplies a short reminder to inspect original reports and record gaps. The agent chooses what to open and whether to notify.
 
 See [upgrading older installations](docs/upgrade.md), [release assets](docs/releases.md),
 [guarded app updates](docs/guarded-self-update.md), and
