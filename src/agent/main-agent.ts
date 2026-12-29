@@ -43,8 +43,7 @@ import type { IToolCallSummary } from "./base-agent.js";
 import type { FileSender, MessagePlatform } from "../shared/types/messaging.types.js";
 import { getCurrentTimeContext } from "../utils/time.js";
 
-import { beforeBlockedCommands } from "../utils/prepare-step.js";
-import { DuplicateLoopHandler } from "./duplicate-loop-handler.js";
+import { DuplicateLoopHandler, type ReviewState } from "./duplicate-loop-handler.js";
 import {
   RetryOrchestrator,
   type IGenerateCallOutput,
@@ -61,11 +60,6 @@ const SESSION_COMPACTION_HEADROOM_TOKENS: number = 4000;
 //#endregion Constants
 
 //#region Interfaces
-
-interface IDuplicateLoopEscalationState {
-  activeSignature: string | null;
-  adviserAttemptsRemaining: number;
-}
 
 export interface IChatSession {
   messages: ModelMessage[];
@@ -89,7 +83,7 @@ export interface IChatSession {
   steeringQueue: string[];
   isSteeringAbort: boolean;
   isRunning: boolean;
-  duplicateLoopEscalation: IDuplicateLoopEscalationState;
+  duplicateLoopEscalation: ReviewState;
   currentUserTask: string;
 }
 
@@ -878,7 +872,7 @@ export class MainAgent extends BaseAgentBase {
           this._resetDuplicateLoopEscalation(chatId);
           const text = "I stopped because the same tool call kept repeating. You can continue from the last result.";
           if (session.inFlightMessages) {
-            session.messages = [...beforeBlockedCommands(session.inFlightMessages), { role: "assistant", content: text }];
+            session.messages = [...session.inFlightMessages, { role: "assistant", content: text }];
             await this._saveSessionAsync(chatId);
           }
           session.inFlightMessages = null;
