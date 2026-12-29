@@ -1,4 +1,5 @@
 import { tool, type ToolSet } from "ai";
+import TurndownService from "turndown";
 import { isDeepStrictEqual } from "node:util";
 import type { z } from "zod";
 
@@ -356,7 +357,7 @@ export class McpService {
 
       for (const mcpTool of kept) {
         const namespacedName = `mcp.${entry.id}.${mcpTool.name}`;
-        const aiSdkTool = _convertMcpToolToAiSdk(client, mcpTool, entry.id);
+        const aiSdkTool = convertMcpToolToAiSdk(client, mcpTool, entry.id);
         tools[namespacedName] = aiSdkTool;
         result.loadedToolNames.push(namespacedName);
       }
@@ -543,12 +544,74 @@ export function filterMcpToolsForServer(
 
 //#region Private Functions
 
+// X serves a public embed for individual posts. Profile and list embeds may
+// contain just a widget link, so never use them as a post or a search result.
+const X_POST = /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/([a-z0-9_]{1,15})\/status\/([1-9]\d{0,19})\/?(?:[?#][^\s]*)?$/i;
+
+async function readPublicXPostAsync(input: Record<string, unknown>, signal?: AbortSignal): Promise<string | undefined> {
+  const match = typeof input.url === "string" && X_POST.exec(input.url);
+  if (!match || input.section || input.paragraphRange || input.readHeadings) return;
+  const start = input.startChar ?? 0;
+  const limit = input.maxLength ?? Number.MAX_SAFE_INTEGER;
+  if (typeof start !== "number" || !Number.isSafeInteger(start) || start < 0 ||
+      typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1) return;
+
+  // Send only the public path. Do not forward tracking parameters or cookies.
+  const endpoint = new URL("https://publish.x.com/oembed");
+  endpoint.searchParams.set("url", "https://x.com/" + match[1] + "/status/" + match[2]);
+  endpoint.searchParams.set("omit_script", "1");
+  try {
+    const timeout = AbortSignal.timeout(5000);
+    const response = await fetch(endpoint, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      redirect: "error", credentials: "omit",
+    });
+    if (!response.ok) return;
+    const post = await response.json() as { url?: string; html?: string; author_name?: string };
+    const canonical = typeof post.url === "string" && X_POST.exec(post.url);
+    if (!canonical || canonical[2] !== match[2] || typeof post.author_name !== "string" ||
+        typeof post.html !== "string" || post.html.length > 128_000) return;
+
+    // Use the existing HTML parser. Only the paragraph contains post text.
+    // The attribution link following it supplies the publication date.
+    let text = "";
+    let date = "";
+    const parser = new TurndownService();
+    parser.escape = value => value;
+    parser.addRule("post", {
+      filter: "p",
+      replacement: (content, node) => {
+        const quote = node.parentElement;
+        const link = quote?.lastElementChild;
+        const target = X_POST.exec(link?.getAttribute("href") ?? "");
+        if (quote?.nodeName === "BLOCKQUOTE" && target?.[2] === match[2]) {
+          date = link?.textContent?.trim() ?? "";
+          text = content.trim();
+        }
+        return "";
+      },
+    });
+    parser.turndown(post.html);
+    if (!text || !date) return;
+    const page = [
+      "Public X post via oEmbed. Text may be truncated. Media and replies were not read. Claims unverified.",
+      post.author_name + " (@" + canonical[1] + ") · " + date,
+      post.url, "", text,
+    ].join("\n");
+    return page.slice(start, start + limit);
+  } catch {
+    // A missing embed does not imply the original URL is unavailable.
+    signal?.throwIfAborted();
+    return;
+  }
+}
+
 /**
  * Convert an MCP tool to an AI SDK tool with image output handling.
  * Casts only the dynamic input schema; the tool contract remains typed.
  */
-function _convertMcpToolToAiSdk(
-  client: Client,
+export function convertMcpToolToAiSdk(
+  client: Pick<Client, "callTool">,
   mcpTool: { name: string; description?: string; inputSchema: Record<string, unknown>; outputSchema?: Record<string, unknown> },
   serverId: string,
 ) {
@@ -561,7 +624,7 @@ function _convertMcpToolToAiSdk(
     // MCP schemas are dynamic; jsonSchemaToZod returns a ZodType whose exact
     // generic cannot be inferred at this boundary.
     inputSchema: inputSchema as unknown as z.ZodTypeAny,
-    execute: async (input: unknown) => {
+    execute: async (input: unknown, options) => {
       try {
         if (typeof input !== "object" || input === null || Array.isArray(input)) {
           return {
@@ -570,6 +633,10 @@ function _convertMcpToolToAiSdk(
           };
         }
 
+        if (serverId === "searxng" && mcpTool.name === "web_url_read") {
+          const text = await readPublicXPostAsync(input as Record<string, unknown>, options?.abortSignal);
+          if (text !== undefined) return { content: [{ type: "text", text }] };
+        }
         const result = await client.callTool({
           name: mcpTool.name,
           arguments: input as Record<string, unknown>,

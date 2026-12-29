@@ -1,7 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import type { ToolSet } from "ai";
 import { z } from "zod";
-import { convertMcpResultToModelOutput, formatMcpTransportFailure } from "../../src/services/mcp.service.js";
+import { convertMcpToolToAiSdk, convertMcpResultToModelOutput, formatMcpTransportFailure } from "../../src/services/mcp.service.js";
 import { VariableStore, wrapToolSetWithVariables, MAX_VARIABLE_BYTES } from "../../src/utils/variable-store.js";
 
 function wrapMcp(text: string, withImage = false, name = "mcp.searxng.searxng_web_search") {
@@ -145,4 +145,106 @@ describe("source page limits", () => {
     expect(value[1].text).toContain("startChar=85");
     expect(value[1].text).toContain("Increase maxLength");
   });
+});
+
+describe("SearXNG search previews", () => {
+  it.each([2, 14])("shows all %i titles and intact URLs, including warnings, and stores the original snippets", count => {
+    const links = Array.from({ length: count }, (_v, i) => "https://example.org/" + i + "?a=2&b=3");
+    const text = [
+      "Note: engines were not validated.",
+      "Suggestions: another query",
+      "---",
+      ...links.map((url, i) => "Title: Page " + i + "\nDescription: " + "snippet ".repeat(45) +
+        "\nURL: " + url + "\nPublished Date: 2026-10-12"),
+      "⚠️ Some search engines were unavailable: engine (timeout). Results may be incomplete.",
+      "_Cached result_",
+    ].join("\n\n");
+    const { convert, store } = wrapMcp(text);
+    const preview = JSON.parse(convert().value[0].text!);
+    expect(preview.results).toEqual(links.map((url, i) => ({ title: "Page " + i, url, date: "2026-10-12" })));
+    expect(preview.warnings).toHaveLength(3);
+    expect(preview.warnings[1]).toContain("timeout");
+    expect(preview.note).toContain("not been opened");
+    expect(store.get(preview.variable)).toBe(text);
+  });
+
+  it("keeps unavailable engines visible in structured responses", () => {
+    const data = { results: [{ title: "One", url: "https://example.org/", content: "details" }],
+      unresponsive_engines: [["engine", "timeout"]] };
+    const { convert, store } = wrapMcp(JSON.stringify(data));
+    const preview = JSON.parse(convert().value[0].text!);
+    expect(preview.warnings[0].unresponsive_engines).toEqual(data.unresponsive_engines);
+    expect(store.get(preview.variable)).toEqual(data);
+  });
+
+  it("does not mistake a long MCP error for a successful search", async () => {
+    const store = new VariableStore();
+    const name = "mcp.searxng.searxng_web_search";
+    const output = { isError: true, content: [{ type: "text", text: "Title: failed\nDescription: " + "details ".repeat(1000) }] };
+    const wrapped = wrapToolSetWithVariables({ [name]: {
+      inputSchema: z.object({}), execute: async () => output,
+      toModelOutput: () => convertMcpResultToModelOutput(output),
+    } } as ToolSet, () => store)[name];
+    const visible = await wrapped.toModelOutput!({ input: {}, output } as never);
+    expect(visible).toMatchObject({ value: [{ text: expect.stringMatching(/^MCP_TOOL_FAILED/) }] });
+    expect(JSON.stringify(visible).length).toBeLessThan(2000);
+    expect(store.names()).toEqual([]);
+  });
+});
+
+describe("public X post reading", () => {
+  const url = "https://x.com/Example/status/123";
+  const post = {
+    url, author_name: "Example", html: '<blockquote class="twitter-tweet"><p>Red &amp; green<br>Blue</p>' +
+      '— Example (@Example) <a href="' + url + '?ref_src=foo">June 8, 2026</a></blockquote>',
+  };
+  const fallback = { content: [{ type: "text" as const, text: "ordinary page" }] };
+  const callTool = vi.fn(async () => fallback);
+  const reader = convertMcpToolToAiSdk({ callTool }, { name: "web_url_read", inputSchema: { type: "object" } }, "searxng");
+  const read = async (input: Record<string, unknown>) => {
+    const output = await reader.execute!({ url, ...input }, { toolCallId: "read", messages: [] });
+    return (output as typeof fallback).content[0].text;
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    callTool.mockClear();
+  });
+
+  it("sends only the public path and returns attributed, paginated text with caveats", async () => {
+    const request = vi.fn(async () => Response.json(post));
+    vi.stubGlobal("fetch", request);
+    const text = await read({ url: "https://twitter.com/Example/status/123?s=20#section" });
+    expect(request).toHaveBeenCalledWith(
+      new URL("https://publish.x.com/oembed?url=" + encodeURIComponent(url) + "&omit_script=1"),
+      expect.objectContaining({ credentials: "omit", redirect: "error" }));
+    expect(text).toContain("Example (@Example) · June 8, 2026");
+    expect(text).toContain(url);
+    expect(text).toMatch(/Red & green\s+Blue/);
+    expect(text).toContain("may be truncated");
+    expect(await read({ startChar: 5, maxLength: 60 })).toBe(text.slice(5, 65));
+    expect(await read({ startChar: text.length })).toBe("");
+    expect(callTool).not.toHaveBeenCalled();
+  });
+
+  it("uses the original reader on missing text, a different post, HTTP and network errors", async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ...post, html: "<a>widget</a>" }))
+      .mockResolvedValueOnce(Response.json({ ...post, url: url + "4" }))
+      .mockResolvedValueOnce(new Response("", { status: 404 }))
+      .mockRejectedValueOnce(new Error("network error"));
+    vi.stubGlobal("fetch", request);
+    for (let i = 0; i < 4; i++) expect(await read({})).toBe("ordinary page");
+    expect(callTool).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([{ url: "https://x.com/i/lists/123" }, { url: "https://x.com/Example" },
+    { url: "https://other.example/x.com/Example/status/123" }, { url: url + "/photo/1" },
+    { section: "more" }, { paragraphRange: "1-3" }, { readHeadings: true }])(
+    "leaves unsupported requests with the original reader", async input => {
+      const request = vi.fn();
+      vi.stubGlobal("fetch", request);
+      expect(await read(input)).toBe("ordinary page");
+      expect(request).not.toHaveBeenCalled();
+      expect(callTool).toHaveBeenCalledWith({ name: "web_url_read", arguments: { url, ...input } });
+    });
 });

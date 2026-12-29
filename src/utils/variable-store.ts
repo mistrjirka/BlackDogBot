@@ -6,7 +6,7 @@ import {
   INSPECT_VARIABLE_DEFAULT_CHARS,
   PREVIEW_MAX_CHARS,
 } from "../shared/limits.js";
-import { linkSafeEnd } from "./text-window.js";
+import { linkSafeEnd, shortenForDisplay } from "./text-window.js";
 import { toWellFormedText } from "./unicode.js";
 
 /**
@@ -403,6 +403,50 @@ export class VariableStore {
   }
 }
 
+// Keep failed reads visible to scheduled runs even when a tool produced
+// enough error detail to trigger preview storage.
+export function isFailedMcpText(text: string): boolean {
+  const clean = text.trim();
+  return clean === "No content returned." || /^Section ".+" not found in the content\.$/i.test(clean) ||
+    clean.startsWith("📄 Content Warning: Page fetched but appears empty after conversion") ||
+    /^(MCP_TOOL_FAILED|PAGE_HTTP_ERROR|Content too large:|🚫 Website Error|🔒 SSL\/TLS Error)/i.test(clean);
+}
+
+// mcp-searxng 2.7 emits one labelled block per hit or a JSON results
+// array. Only abbreviate known layouts. A partial title/URL pair is unsafe.
+function searchPreview(payload: unknown, saved: unknown): unknown {
+  if (!_isPlainObject(saved) || typeof saved.variable !== "string") return saved;
+  const rows: { title: string; url: string; date?: string }[] = [];
+  const warnings: unknown[] = [];
+  if (typeof payload === "string") {
+    for (const block of payload.split(/\r?\n\r?\n/)) {
+      if (/^(?:⚠|Note:|Warning:|_Cached result_)/i.test(block)) warnings.push(block);
+      if (!block.startsWith("Title: ")) continue;
+      const hit = /^Title: (.*)\r?\nDescription: .*\r?\nURL: (\S+)(?:\r?\n|$)/.exec(block);
+      if (!hit) return saved;
+      rows.push({ title: hit[1], url: hit[2], date: /^Published Date: (.+)$/m.exec(block)?.[1] });
+    }
+  } else if (_isPlainObject(payload) && Array.isArray(payload.results)) {
+    for (const hit of payload.results) {
+      if (!_isPlainObject(hit) || typeof hit.title !== "string" || typeof hit.url !== "string") return saved;
+      rows.push({ title: hit.title, url: hit.url, date: typeof hit.publishedDate === "string" ? hit.publishedDate : undefined });
+    }
+    if (Array.isArray(payload.warnings)) warnings.push(...payload.warnings);
+    if (Array.isArray(payload.unresponsive_engines) && payload.unresponsive_engines.length) {
+      warnings.push({ unresponsive_engines: payload.unresponsive_engines });
+    }
+    if (payload.cached === true) warnings.push("Cached result");
+  }
+  if (!rows.length || JSON.stringify(warnings).length > PREVIEW_MAX_CHARS) return saved;
+  // Very large sets retain the usual bounded preview and inspection offsets.
+  if (JSON.stringify(rows).length > CAPTURE_THRESHOLD_CHARS) return { ...saved, warnings };
+  return {
+    variable: saved.variable, savedToVariable: saved.variable, type: saved.type, previewOnly: true,
+    note: "Search titles and links only. Pages have not been opened. Original search results including snippets are saved in this variable.",
+    results: rows, warnings,
+  };
+}
+
 // A page limit applies to the source, independently of any saved preview.
 // Equality alone does not establish that the source has additional text.
 function pageWindow(text: string, input: unknown): { text: string; notice?: string } {
@@ -470,10 +514,22 @@ export function wrapToolSetWithVariables(
         const sourceUrl = fetchedUrl ?? (/^mcp\.stealth\.browser_read_(text|html)$/.test(toolName)
           ? store.getBrowserSourceUrl() ?? undefined : undefined);
         const raw = textParts.map((part) => part.text).join("\n\n");
+        // A JSON preview would hide the failure marker from scheduled runs.
+        const failed = isFailedMcpText(raw);
+        if (failed || (_isPlainObject(outputValue) && outputValue.isError === true)) {
+          if (failed && raw.length < CAPTURE_THRESHOLD_CHARS) return converted;
+          const message = raw.trimStart().startsWith("MCP_TOOL_FAILED") ? raw.trimStart() : "MCP_TOOL_FAILED: " + raw;
+          return { type: "content" as const, value: [
+            { type: "text" as const, text: shortenForDisplay(message, PREVIEW_MAX_CHARS) },
+            ...converted.value.filter(part => part.type !== "text"),
+          ] };
+        }
         const { text: combined, notice } = toolName === "mcp.searxng.web_url_read" && textParts.length === 1
           ? pageWindow(raw, args.input) : { text: raw };
         const extra = notice ? [{ type: "text" as const, text: notice }] : [];
-        if (combined.length < CAPTURE_THRESHOLD_CHARS) {
+        const search = toolName === "mcp.searxng.searxng_web_search" && textParts.length === 1 &&
+          (/^Title: /m.test(combined) || (/^\s*\{/.test(combined) && /"results"\s*:\s*\[\s*\{/.test(combined)));
+        if (!search && combined.length < CAPTURE_THRESHOLD_CHARS) {
           // Short final pages stay visible inline, but need their own source
           // variable so a quote can be checked against the right page.
           if (fetchedUrl && combined.length && textParts.length === 1) {
@@ -494,7 +550,7 @@ export function wrapToolSetWithVariables(
         }
         const stub = store.maybeCapture(toolName, payload, true, sourceUrl);
         return { type: "content" as const, value: [
-          { type: "text" as const, text: JSON.stringify(stub) },
+          { type: "text" as const, text: JSON.stringify(search ? searchPreview(payload, stub) : stub) },
           ...extra,
           ...converted.value.filter((part) => part.type !== "text"),
         ] };
