@@ -33,6 +33,12 @@ describe("scheduled task authoring", () => {
     expect(deliveryFor(deliverySettings(mode, []))).toBe(mode);
   });
 
+  it("includes explicitly required public reads without inferring other permissions", () => {
+    const read = "mcp.searxng.web_url_read";
+    const stored = deliverySettings("on_match", [], [read, read, "mcp.stealth.browser_click", "run_cmd", "write_file"]);
+    expect(stored.tools).toEqual([read, "finish_task"]);
+  });
+
   it("treats a legacy send_message task as conditional", () => {
     expect(deliveryFor({ notifyUser: false, tools: ["send_message"] })).toBe("on_match");
   });

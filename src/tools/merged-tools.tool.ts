@@ -80,7 +80,7 @@ export const scheduleCreateTool = tool({
   execute: async (input, options) => {
     const { kind, delivery, tools, ...fields } = input;
     if (!delivery) return { success: false, error: "Choose delivery: on_match, every_run or silent." };
-    const rest = { ...fields, ...deliverySettings(delivery, tools ?? []) };
+    const rest = { ...fields, ...deliverySettings(delivery, tools ?? [], fields.requireAnyResultFrom) };
     if (kind === "daily") {
       if (fields.hour === undefined || fields.minute === undefined) {
         return { success: false, error: "For daily provide hour and minute in local time." };
@@ -117,10 +117,10 @@ export const scheduleEditTool = tool({
   execute: async (input, options) => {
     const { kind, delivery, tools, ...fields } = input;
     const rest: typeof fields & { tools?: string[]; notifyUser?: boolean } = { ...fields };
-    if (delivery || tools) {
+    if (delivery || tools || fields.requireAnyResultFrom?.length) {
       const current = await SchedulerService.getInstance().getTaskAsync(fields.taskId);
       if (!current) return { success: false, error: "Task not found. Check get_timed." };
-      Object.assign(rest, deliverySettings(delivery ?? deliveryFor(current), tools ?? current.tools));
+      Object.assign(rest, deliverySettings(delivery ?? deliveryFor(current), tools ?? current.tools, fields.requireAnyResultFrom));
     }
     const schema = kind === "once" ? editOnceToolInputSchema : editIntervalToolInputSchema;
     const result = schema.safeParse(rest);
