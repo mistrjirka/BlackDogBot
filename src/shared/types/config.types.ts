@@ -98,6 +98,7 @@ export interface IAiConfig {
 
 export interface ITelegramConfig {
   botToken: string;
+  ownerId?: string;
   allowedUsers?: string[];
 }
 

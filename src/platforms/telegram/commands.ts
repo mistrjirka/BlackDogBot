@@ -1,4 +1,6 @@
 import { Context, Bot } from "grammy";
+import type { ITelegramConfig } from "./types.js";
+import { setupUpdateCommands } from "./update-commands.js";
 
 import { LoggerService } from "../../services/logger.service.js";
 import { PromptService } from "../../services/prompt.service.js";
@@ -27,22 +29,59 @@ import type {
 
 /**
  * Set up Telegram bot commands.
- * Handles /start, /help, /clear, /reset, /factory_reset, /notifications_enable, /notifications_disable, /status
  */
-export function setupTelegramCommands(bot: Bot): void {
+export function setupTelegramCommands(bot: Bot, config: ITelegramConfig): void {
   const logger = LoggerService.getInstance();
   const channelRegistry = ChannelRegistryService.getInstance();
   const promptService = PromptService.getInstance();
   const mainAgent = MainAgent.getInstance();
   const telegramHandler = TelegramHandler.getInstance();
 
+  function isOwner(ctx: Context): boolean {
+    const sender = ctx.from;
+    const message = ctx.message;
+    return !!config.ownerId && ctx.chat?.type === "private" && !!sender && !sender.is_bot &&
+      ctx.chat.id === sender.id && String(sender.id) === config.ownerId &&
+      (!config.allowedUsers?.length || config.allowedUsers.includes(config.ownerId)) &&
+      !message?.forward_origin && !message?.via_bot && !message?.sender_chat && !message?.business_connection_id &&
+      (channelRegistry.getChannel("telegram", config.ownerId)?.permission ?? "full") === "full";
+  }
+
+  // Commands consume their updates before the ordinary message handler runs.
+  // Default new commands to owner-only. Chat controls never enroll a new user.
+  const chatCommands = new Set(["clear", "compact", "cancel", "steer", "notifications_enable", "notifications_disable", "status"]);
+  const registered = new Set<string>();
+  function command(name: string, run: (ctx: Context) => Promise<void>): void {
+    registered.add(name);
+    bot.command(name, async ctx => {
+      if (!ctx.message) return;
+      if (name !== "start" && name !== "help") {
+        const id = String(ctx.chat.id);
+        if (!telegramHandler.getKnownChatIds().includes(id)) return;
+        const permission = channelRegistry.getChannel("telegram", id)?.permission;
+        if (permission === "ignore") return;
+        if (name === "notifications_enable" && permission === "read_only") {
+          await ctx.reply("Only full-access chats can enable notifications.");
+          return;
+        }
+        if (!chatCommands.has(name) && !isOwner(ctx)) {
+          await ctx.reply("Management commands require telegram.ownerId and a direct private chat.");
+          return;
+        }
+      }
+      await run(ctx);
+    });
+  }
+
+  setupUpdateCommands(bot, command, isOwner, work => telegramHandler.trackUpdateAsync(work));
+
   // /start command
-  bot.command("start", async (ctx: Context): Promise<void> => {
+  command("start", async (ctx: Context): Promise<void> => {
     await ctx.reply("BlackDogBot is ready. Send me a message to get started.");
   });
 
   // /help command
-  bot.command("help", async (ctx: Context): Promise<void> => {
+  command("help", async (ctx: Context): Promise<void> => {
     const helpText: string = [
       "Available commands:",
       "/start — Initialize the bot",
@@ -51,6 +90,8 @@ export function setupTelegramCommands(bot: Bot): void {
       "/compact — Compact conversation history (reduce token usage)",
       "/reset [name|all] — Reset prompt(s) to factory defaults",
       "/factory_reset — Full nuclear reset: delete all jobs, knowledge, tasks, skills, prompts, workspace, logs, and chat history",
+      "/update → Check the latest stable release and confirm installation (owner only)",
+      "/update_status → Check the last update (owner only)",
       "/update_prompts — Update all prompts from source defaults",
       "/cancel — Stop current generation and delete the active prompt",
       "/steer <message> — Explicitly steer the current run (mid-run text is steered automatically)",
@@ -77,7 +118,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /clear command
-  bot.command("clear", async (ctx: Context): Promise<void> => {
+  command("clear", async (ctx: Context): Promise<void> => {
     const chatId: string = String(ctx.chat?.id);
 
     mainAgent.clearChatHistory(chatId);
@@ -86,7 +127,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /compact command
-  bot.command("compact", async (ctx: Context): Promise<void> => {
+  command("compact", async (ctx: Context): Promise<void> => {
     const chatId: string = String(ctx.chat?.id);
 
     await ctx.reply("Starting compaction...");
@@ -119,12 +160,12 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /cancel command
-  bot.command("cancel", async (ctx: Context): Promise<void> => {
+  command("cancel", async (ctx: Context): Promise<void> => {
     await telegramHandler.handleCancelCommandAsync(ctx);
   });
 
   // /steer command
-  bot.command("steer", async (ctx: Context): Promise<void> => {
+  command("steer", async (ctx: Context): Promise<void> => {
     const chatId: string = String(ctx.chat?.id);
     const message: string = typeof ctx.match === "string" ? ctx.match : "";
 
@@ -144,7 +185,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /reset command
-  bot.command("reset", async (ctx: Context): Promise<void> => {
+  command("reset", async (ctx: Context): Promise<void> => {
     const args: string = typeof ctx.match === "string" ? ctx.match : "";
 
     try {
@@ -166,7 +207,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /factory_reset command
-  bot.command("factory_reset", async (ctx: Context): Promise<void> => {
+  command("factory_reset", async (ctx: Context): Promise<void> => {
     await ctx.reply(
       "Starting factory reset — this will delete ALL data (jobs, knowledge, tasks, skills state, prompts, workspace, logs, chat history)..."
     );
@@ -188,7 +229,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /update_prompts command
-  bot.command("update_prompts", async (ctx: Context): Promise<void> => {
+  command("update_prompts", async (ctx: Context): Promise<void> => {
     try {
       await promptService.resetAllPromptsAsync();
       const refreshResult: IRefreshSessionsResult = await mainAgent.refreshAllSessionsAsync();
@@ -211,7 +252,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /notifications_enable command
-  bot.command("notifications_enable", async (ctx: Context): Promise<void> => {
+  command("notifications_enable", async (ctx: Context): Promise<void> => {
     const chatId = String(ctx.chat?.id);
 
     if (!chatId) {
@@ -221,7 +262,6 @@ export function setupTelegramCommands(bot: Bot): void {
 
     // Register channel if not exists, or update existing
     await channelRegistry.registerChannelAsync("telegram", chatId, {
-      permission: "full",
       receiveNotifications: true,
     });
 
@@ -232,7 +272,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /notifications_disable command
-  bot.command("notifications_disable", async (ctx: Context): Promise<void> => {
+  command("notifications_disable", async (ctx: Context): Promise<void> => {
     const chatId = String(ctx.chat?.id);
 
     if (!chatId) {
@@ -254,7 +294,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /status command
-  bot.command("status", async (ctx: Context): Promise<void> => {
+  command("status", async (ctx: Context): Promise<void> => {
     const chatId = String(ctx.chat?.id);
     const channel = channelRegistry.getChannel("telegram", chatId);
 
@@ -279,7 +319,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /models command
-  bot.command("models", async (ctx: Context): Promise<void> => {
+  command("models", async (ctx: Context): Promise<void> => {
     const raw: string = (typeof ctx.match === "string" ? ctx.match : "").trim();
     const parts: string[] = raw.length > 0 ? raw.split(/\s+/g) : [];
 
@@ -518,7 +558,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /add_mcp_server command
-  bot.command("add_mcp_server", async (ctx: Context): Promise<void> => {
+  command("add_mcp_server", async (ctx: Context): Promise<void> => {
     const raw: string = (typeof ctx.match === "string" ? ctx.match : "").trim();
 
     if (!raw) {
@@ -597,7 +637,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /list_mcp_servers command
-  bot.command("list_mcp_servers", async (ctx: Context): Promise<void> => {
+  command("list_mcp_servers", async (ctx: Context): Promise<void> => {
     const mcpRegistry = McpRegistryService.getInstance();
     const mcpService = McpService.getInstance();
     const servers = mcpRegistry.getAllServers();
@@ -630,7 +670,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /remove_mcp_server command
-  bot.command("remove_mcp_server", async (ctx: Context): Promise<void> => {
+  command("remove_mcp_server", async (ctx: Context): Promise<void> => {
     const id: string = (typeof ctx.match === "string" ? ctx.match : "").trim();
 
     if (!id) {
@@ -654,7 +694,7 @@ export function setupTelegramCommands(bot: Bot): void {
   });
 
   // /mcp_status command
-  bot.command("mcp_status", async (ctx: Context): Promise<void> => {
+  command("mcp_status", async (ctx: Context): Promise<void> => {
     const mcpService = McpService.getInstance();
     const tools = mcpService.getTools();
     const results = mcpService.getServerResults();
@@ -675,6 +715,14 @@ export function setupTelegramCommands(bot: Bot): void {
     }
 
     await ctx.reply(lines.join("\n"));
+  });
+
+  // A command addressed to another bot or lacking a command entity must
+  // never turn into a free-form instruction to the agent.
+  bot.on("message:text", (ctx, next) => {
+    const name = /^\s*\/(\w+)(?:@\w+)?(?:\s|$)/.exec(ctx.message.text)?.[1]?.toLowerCase();
+    if (name && registered.has(name)) return;
+    return next();
   });
 }
 

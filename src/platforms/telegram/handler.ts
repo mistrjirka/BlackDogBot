@@ -267,6 +267,7 @@ export class TelegramHandler {
   private _inFlightMessageIdByChat: Map<string, number>;
   private _knownChatIds: Set<string>;
   private _chatIdsFilePath: string;
+  private _activeUpdates = 0;
   private _config: ITelegramConfig | null = null;
   private _bot: Bot | null;
   private _pendingImagesByChat: Map<string, IPendingTelegramImage>;
@@ -314,6 +315,23 @@ export class TelegramHandler {
       this._knownChatIds = new Set(allowedUsers);
       await this._saveKnownChatIdsAsync();
       this._logger.info("Telegram allowedUsers set in config, using that as authorized users");
+    } else if (config.ownerId) {
+      this._knownChatIds.add(config.ownerId);
+    }
+  }
+
+  public hasPendingWork(): boolean {
+    return this._activeUpdates > 0 || this._processing.size > 0 ||
+      this._pendingMessages.size > 0 || this._pendingImagesByChat.size > 0;
+  }
+
+  // Include work before a chat enters _processing, such as image downloads.
+  public async trackUpdateAsync(work: () => Promise<void>): Promise<void> {
+    this._activeUpdates++;
+    try {
+      await work();
+    } finally {
+      this._activeUpdates--;
     }
   }
 
@@ -334,11 +352,11 @@ export class TelegramHandler {
 
     const chatId: string = String(message.chat.id);
 
-    await this._maybeNotifyPromptUpdateAsync(ctx, chatId);
-
     if (!(await this._isAuthorizedAsync(chatId))) {
       return;
     }
+
+    await this._maybeNotifyPromptUpdateAsync(ctx, chatId);
 
     if (isCancelCommand(message.text)) {
       await this.handleCancelCommandAsync(ctx);
@@ -709,12 +727,12 @@ export class TelegramHandler {
 
     const chatId: string = String(message.chat.id);
 
-    await this._maybeNotifyPromptUpdateAsync(ctx, chatId);
-
     try {
       if (!(await this._isAuthorizedAsync(chatId))) {
         return;
       }
+
+      await this._maybeNotifyPromptUpdateAsync(ctx, chatId);
 
       if (!this._channelRegistry.hasChannel("telegram", chatId)) {
         await this._channelRegistry.registerChannelAsync("telegram", chatId, {
@@ -917,7 +935,7 @@ export class TelegramHandler {
   }
 
   private async _maybeNotifyPromptUpdateAsync(ctx: Context, chatId: string): Promise<void> {
-    if (this._promptUpdateNoticeSentToChatIds.has(chatId)) {
+    if (this._config?.ownerId !== chatId || this._promptUpdateNoticeSentToChatIds.has(chatId)) {
       return;
     }
 

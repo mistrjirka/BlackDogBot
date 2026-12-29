@@ -121,6 +121,19 @@ describe("TelegramHandler authorization", () => {
     expect(JSON.parse(content)).toContain("111");
   });
 
+  it("includes the configured owner without admitting a first stranger or dropping saved chats", async () => {
+    const handler = TelegramHandler.getInstance();
+    const saved = path.join(tempDir, ".blackdogbot", "known-telegram-chats.json");
+    await fs.writeFile(saved, '["222"]');
+    await handler.initializeAsync({ ...createMockTelegramConfig(), ownerId: "333" }, createMockDeps());
+    expect(handler.getKnownChatIds()).toEqual(["222", "333"]);
+    const ctx = createMockCtx("111");
+    await handler.handleMessageAsync(ctx);
+    expect(ctx.reply).not.toHaveBeenCalled();
+    await handler.initializeAsync({ ...createMockTelegramConfig(["222"]), ownerId: "333" }, createMockDeps());
+    expect(handler.getKnownChatIds()).toEqual(["222"]);
+  });
+
   it("should reject a second user after the first was registered", async () => {
     const handler: TelegramHandler = TelegramHandler.getInstance();
     await handler.initializeAsync(createMockTelegramConfig(), createMockDeps());

@@ -1,9 +1,11 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { Bot } from "grammy";
 
 import type { IPlatform, IPlatformDeps } from "../types.js";
 import { registerPlatform } from "../registry.js";
 import { TelegramAdapter } from "./adapter.js";
 import { TelegramHandler } from "./handler.js";
+import { isUpdateDraining } from "../../utils/update-drain.js";
 import { setupTelegramCommands } from "./commands.js";
 import type { ITelegramConfig } from "./types.js";
 import { extractErrorMessage } from "../../utils/error.js";
@@ -46,14 +48,23 @@ export const telegramPlatform: IPlatform<ITelegramConfig> = {
     handler.setBot(bot);
 
     // Set up commands
-    setupTelegramCommands(bot);
+    bot.use(async (ctx, next) => {
+      if (isUpdateDraining()) {
+        const notice = "BlackDogBot is restarting for an update. Please retry shortly.";
+        if (ctx.callbackQuery) await ctx.answerCallbackQuery(notice);
+        else if (ctx.message && handler.getKnownChatIds().includes(String(ctx.chat?.id))) await ctx.reply(notice);
+        return;
+      }
+      await handler.trackUpdateAsync(next);
+    });
+    setupTelegramCommands(bot, config);
 
     // Set up message handler (fire-and-forget).
     // Do NOT await handleMessageAsync — it runs long-running LLM calls and would
     // block grammY's sequential update loop, preventing /cancel from being processed.
     // The handler manages its own try/catch/finally and uses _processing guard per chat.
     bot.on("message:text", (ctx) => {
-      handler.handleMessageAsync(ctx).catch((err: unknown): void => {
+      handler.trackUpdateAsync(() => handler.handleMessageAsync(ctx)).catch((err: unknown): void => {
         deps.logger.error("Unhandled error in Telegram message handler", {
           chatId: String(ctx.chat?.id),
           error: extractErrorMessage(err),
@@ -62,7 +73,7 @@ export const telegramPlatform: IPlatform<ITelegramConfig> = {
     });
 
     bot.on(["message:photo", "message:document"], (ctx) => {
-      handler.handleImageMessageAsync(ctx).catch((err: unknown): void => {
+      handler.trackUpdateAsync(() => handler.handleImageMessageAsync(ctx)).catch((err: unknown): void => {
         deps.logger.error("Unhandled error in Telegram image handler", {
           chatId: String(ctx.chat?.id),
           error: extractErrorMessage(err),
@@ -72,6 +83,7 @@ export const telegramPlatform: IPlatform<ITelegramConfig> = {
 
     // Start bot
     bot.start({
+      allowed_updates: ["message", "callback_query"],
       onStart: (): void => {
         deps.logger.info("Telegram bot is now receiving updates.");
         reportServiceReadiness("telegram", "ready");
@@ -88,7 +100,8 @@ export const telegramPlatform: IPlatform<ITelegramConfig> = {
     const state: ITelegramPlatformState = this as ITelegramPlatformState;
     const bot: Bot | undefined = state._bot;
     if (bot) {
-      bot.stop();
+      // Let grammY confirm the latest update offset, with a bound for network outages.
+      await Promise.race([bot.stop().catch(() => undefined), delay(3000, undefined, { ref: false })]);
       state._bot = undefined;
     }
   },

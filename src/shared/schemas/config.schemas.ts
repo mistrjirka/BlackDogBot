@@ -162,9 +162,12 @@ const telegramConfigSchema = z.object({
   botToken: z.string()
     .min(1)
     .describe("Telegram Bot API token"),
+  ownerId: z.string().regex(/^[1-9]\d{0,15}$/).refine(id => Number.isSafeInteger(Number(id)))
+    .optional()
+    .describe("Explicit Telegram user ID for management in private chat."),
   allowedUsers: z.array(z.string())
     .optional()
-    .describe("List of allowed Telegram user IDs. If empty or undefined, all users are allowed."),
+    .describe("Allowed chat IDs. Without a list, saved chats or the first chat are used."),
 });
 
 const schedulerConfigSchema = z.object({
