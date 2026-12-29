@@ -70,6 +70,7 @@ export const addOnceTool = tool({
     hour,
     minute,
     notifyUser,
+    requireAnyResultFrom,
     messageDedupEnabled,
   }: {
     name: string;
@@ -82,6 +83,7 @@ export const addOnceTool = tool({
     hour: number;
     minute: number;
     notifyUser: boolean;
+    requireAnyResultFrom?: string[];
     messageDedupEnabled?: boolean;
   }): Promise<IAddOnceResult> => {
     const logger: LoggerService = LoggerService.getInstance();
@@ -122,6 +124,7 @@ export const addOnceTool = tool({
         tools,
         schedule: builtSchedule,
         notifyUser,
+        requireAnyResultFrom,
         messageDedupEnabled,
       });
       const taskId: string = task.taskId;

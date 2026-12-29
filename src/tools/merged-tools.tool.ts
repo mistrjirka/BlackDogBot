@@ -1,5 +1,6 @@
 import { tool, type Tool, type ToolExecutionOptions } from "ai";
 import { z } from "zod";
+import { observationToolsSchema } from "../shared/schemas/cron.schemas.js";
 import { SchedulerService } from "../services/scheduler.service.js";
 
 import {
@@ -54,6 +55,7 @@ const scheduleCommon = {
   offsetFromDayStart: timePart.optional(),
   timezone: z.string().optional(),
   notifyUser: z.boolean().optional(),
+  requireAnyResultFrom: observationToolsSchema,
   messageDedupEnabled: z.boolean().optional(),
   enabled: z.boolean().optional(),
 };

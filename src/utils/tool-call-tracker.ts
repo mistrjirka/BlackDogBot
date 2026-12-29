@@ -57,17 +57,21 @@ export function extractLastAssistantToolCalls(messages: ModelMessage[]): IToolCa
                   }
                 }
 
-                const matchedById = calls.find((call) => call.toolCallId === resultPart.toolCallId);
+                const output = resultPart.output;
+                const sdkError = output && typeof output === "object" && "type" in output &&
+                  (output.type === "error-text" || output.type === "error-json");
+                const failed = sdkError ? true : resultPart.isError;
+                const matchedById = resultPart.toolCallId && calls.find((call) => call.toolCallId === resultPart.toolCallId);
                 if (matchedById) {
                   matchedById.result = actualResult ?? null;
-                  matchedById.isError = resultPart.isError;
+                  matchedById.isError = failed;
                   continue;
                 }
 
                 const matchedByName = calls.find((call) => call.name === resultPart.toolName && call.result === undefined);
                 if (matchedByName) {
                   matchedByName.result = actualResult ?? null;
-                  matchedByName.isError = resultPart.isError;
+                  matchedByName.isError = failed;
                 }
               }
             }

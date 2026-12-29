@@ -1,5 +1,6 @@
 import { migrateTaskHistory } from "../migrations/task-history.js";
 import fs from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import { IScheduledTask } from "../shared/types/index.js";
@@ -11,6 +12,7 @@ import {
 } from "../utils/paths.js";
 import { LoggerService } from "./logger.service.js";
 import { ConfigService } from "./config.service.js";
+import { wallClockToUtcIso } from "../utils/time.js";
 import { extractErrorMessage } from "../utils/error.js";
 import type { ITimeParts } from "../shared/types/index.js";
 
@@ -174,11 +176,6 @@ export class SchedulerService {
     this._unscheduleTask(taskId);
     this._tasks.delete(taskId);
 
-    // Remove any queued instances of this task
-    this._taskQueue = this._taskQueue.filter(
-      (queued: IQueuedTask) => queued.task.taskId !== taskId,
-    );
-
     const filePath: string = getTimedFilePath(taskId);
 
     try {
@@ -200,6 +197,7 @@ export class SchedulerService {
       return false;
     }
 
+    if (task.enabled === enabled) return true;
     task.enabled = enabled;
     task.updatedAt = new Date().toISOString();
     this._tasks.set(taskId, task);
@@ -449,6 +447,15 @@ export class SchedulerService {
     }
 
     const nowLocalDate: string = formatter.format(new Date(nowMs));
+    // A daily 09:00 check stays at 09:00 across 23- and 25-hour days.
+    if (everyMinutes === 1440) {
+      const [year, month, day] = nowLocalDate.split("-").map(Number);
+      const slot = (date: number) => Date.parse(wallClockToUtcIso({
+        year, month, day: date, hour: normalizedOffset.hours, minute: normalizedOffset.minutes,
+      }, timezone));
+      const today = slot(day);
+      return today > nowMs ? today : slot(day + 1);
+    }
     const dayStartUtcMs: number = this._getLocalMidnightUtcMs(nowLocalDate, timezone);
 
     if (!Number.isFinite(dayStartUtcMs)) {
@@ -458,7 +465,7 @@ export class SchedulerService {
     const dayMs: number = 24 * 60 * 60 * 1000;
     const firstSlotMs: number = dayStartUtcMs + offsetMs;
 
-    if (nowMs <= firstSlotMs) {
+    if (nowMs < firstSlotMs) {
       const prevDayStartUtcMs: number = dayStartUtcMs - dayMs;
 
       if (!Number.isFinite(prevDayStartUtcMs)) {
@@ -491,7 +498,13 @@ export class SchedulerService {
     const filePath: string = getTimedFilePath(task.taskId);
 
     await ensureDirectoryExistsAsync(getTimedDir());
-    await fs.writeFile(filePath, JSON.stringify(task, null, 2), "utf-8");
+    const temp = filePath + "." + randomUUID() + ".tmp";
+    try {
+      await fs.writeFile(temp, JSON.stringify(task, null, 2), { mode: 0o600 });
+      await fs.rename(temp, filePath);
+    } finally {
+      await fs.rm(temp, { force: true });
+    }
   }
 
   /**
@@ -562,6 +575,11 @@ export class SchedulerService {
     });
 
     executeCallback()
+      .catch(error => {
+        this._logger.error("Could not record scheduled task outcome", {
+          taskId: task.taskId, error: extractErrorMessage(error),
+        });
+      })
       .finally(() => {
         this._runningTaskCount--;
 
@@ -593,6 +611,7 @@ export class SchedulerService {
   }
 
   private _scheduleTask(task: IScheduledTask): void {
+    this._unscheduleTask(task.taskId);
     const executeCallback = async (): Promise<void> => {
       this._logger.info("Task starting", {
         taskId: task.taskId,
@@ -600,15 +619,13 @@ export class SchedulerService {
       });
 
       try {
-        if (this._taskExecutor) {
-          await this._taskExecutor(task);
-        }
+        if (!this._taskExecutor) throw new Error("Scheduled task executor unavailable");
+        await this._taskExecutor(task);
 
         task.lastRunAt = new Date().toISOString();
         task.lastRunStatus = "success";
         task.lastRunError = null;
-        this._tasks.set(task.taskId, task);
-        await this._saveTaskAsync(task);
+        if (this._tasks.get(task.taskId) === task) await this._saveTaskAsync(task);
       } catch (error: unknown) {
         const errorMessage: string =
           extractErrorMessage(error);
@@ -616,8 +633,7 @@ export class SchedulerService {
         task.lastRunAt = new Date().toISOString();
         task.lastRunStatus = "failure";
         task.lastRunError = errorMessage;
-        this._tasks.set(task.taskId, task);
-        await this._saveTaskAsync(task);
+        if (this._tasks.get(task.taskId) === task) await this._saveTaskAsync(task);
 
         this._logger.error("Task execution failed", {
           taskId: task.taskId,
@@ -646,9 +662,9 @@ export class SchedulerService {
           const delayMs: number = Math.max(0, nextRunAtMs - Date.now());
 
           const timeoutId: NodeJS.Timeout = setTimeout(() => {
-            this._dispatchOrEnqueue(task, executeCallback);
             this._timeouts.delete(task.taskId);
             scheduleNextRun();
+            this._dispatchOrEnqueue(task, executeCallback);
           }, delayMs);
 
           this._timeouts.set(task.taskId, timeoutId);
@@ -678,8 +694,8 @@ export class SchedulerService {
         }
 
         const timeoutId: NodeJS.Timeout = setTimeout(() => {
-          this._dispatchOrEnqueue(task, executeCallback);
           this._timeouts.delete(task.taskId);
+          this._dispatchOrEnqueue(task, executeCallback);
         }, delayMs);
 
         this._timeouts.set(task.taskId, timeoutId);
@@ -693,6 +709,7 @@ export class SchedulerService {
   }
 
   private _unscheduleTask(taskId: string): void {
+    this._taskQueue = this._taskQueue.filter(queued => queued.task.taskId !== taskId);
     const intervalId: NodeJS.Timeout | undefined =
       this._intervals.get(taskId);
 

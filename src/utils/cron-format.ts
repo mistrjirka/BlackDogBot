@@ -73,6 +73,7 @@ export function formatScheduledTask(task: IScheduledTask, timezone?: string): st
   lines.push(`Tools: [${task.tools.join(", ")}]`);
   lines.push(`Enabled: ${task.enabled}`);
   lines.push(`Notify User: ${task.notifyUser}`);
+  if (task.requireAnyResultFrom?.length) lines.push(`Requires a result from: ${task.requireAnyResultFrom.join(", ")}`);
   lines.push(`Message Dedup Enabled: ${task.messageDedupEnabled}`);
   lines.push("");
   lines.push("Instructions:");

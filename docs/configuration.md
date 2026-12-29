@@ -130,7 +130,9 @@ scheduler:
   historyTokens: 10000
 ```
 
-Each scheduled task has a private chat. At activation the scheduler loads recent complete turns, including silent results, up to the estimated `historyTokens` budget. Set it to zero to skip automatic loading. The active run uses the normal model window and chat compaction settings. Old tool results stay out of the prompt until requested through `get_run_history`.
+Each scheduled task has a private chat. At activation the scheduler loads previous findings as data in the current request. It prioritizes the most recent run and last dispatched alert, then adds older findings and silent results up to the estimated `historyTokens` budget. Set it to zero to skip automatic loading. The active run uses the normal model window and chat compaction settings. Old tool results stay out of the prompt until requested through `get_run_history`.
+
+For a watcher, set `requireAnyResultFrom` to an array of read tools from its `tools` list, for example `["mcp.searxng.searxng_web_search"]`. Choose tools that can run first without setup. The first step requests one or more of these tools. At least one must return a usable result during this run before the agent can finish or notify. A result alone cannot guarantee relevance or full coverage. Omit the field or use `[]` for reminders and tasks without this requirement.
 
 The agent ends each run with `finish_task`. Its summary stays internal. Only `notify=true` sends the supplied message. For conditional alerts set `notifyUser: false` and include `finish_task` in the task tools. For a report each time set `notifyUser: true`. The agent compares prior dispatches itself when `messageDedupEnabled` is enabled. These rules also apply to one-time jobs. Older `send_message` permissions map to conditional alerts.
 

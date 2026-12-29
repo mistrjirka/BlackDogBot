@@ -30,9 +30,10 @@ function createLogger(): ISchedulerNotificationLogger {
 }
 
 describe("notifySchedulerChannelsWithDedupAsync", () => {
-  it("should deduplicate by chat ID when invalid telegram channel falls back to a known chat", async () => {
+  it("keeps invalid channels isolated and respects opt-outs", async () => {
     const channels: IRegisteredChannel[] = [
       createChannel("telegram", "chat-1"),
+      { ...createChannel("telegram", "opted-out"), receiveNotifications: false },
       createChannel("telegram", "5704031939"),
     ];
 
@@ -48,16 +49,15 @@ describe("notifySchedulerChannelsWithDedupAsync", () => {
           throw new ChatNotFoundError(channelId);
         }
       },
-      getKnownTelegramChatIds: (): string[] => ["5704031939"],
       logger,
     };
 
     const options: ISchedulerNotificationOptions = {
       errorPrefix: "Failed to send",
-      logInvalidChannelWarning: true,
     };
 
-    await notifySchedulerChannelsWithDedupAsync(channels, "hello", options, deps);
+    expect(await notifySchedulerChannelsWithDedupAsync(channels, "hello", options, deps)).toBe(1);
+    expect(sendCalls.map(call => call.channelId)).toEqual(["chat-1", "5704031939"]);
 
     const sentToPrimaryChat: number = sendCalls.filter(
       (call) => call.platform === "telegram" && call.channelId === "5704031939",
@@ -81,7 +81,6 @@ describe("notifySchedulerChannelsWithDedupAsync", () => {
       sendToChannelAsync: async (platform, channelId): Promise<void> => {
         sendCalls.push({ platform, channelId });
       },
-      getKnownTelegramChatIds: (): string[] => [],
       logger: createLogger(),
     };
 

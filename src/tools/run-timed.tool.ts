@@ -119,8 +119,7 @@ export const runTimedTool = tool({
                   continue;
                 }
                 const sender = messagingService.createSenderForChat(channel.platform, channel.channelId);
-                await sender(message);
-                sent = true;
+                if (await sender(message) !== null) sent = true;
               } catch (sendError) {
                 logger.error(`Failed to send message to ${channel.platform}:${channel.channelId}`, {
                   error: extractErrorMessage(sendError),

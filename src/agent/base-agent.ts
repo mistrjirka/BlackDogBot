@@ -112,6 +112,8 @@ const TOKEN_ESTIMATE_CORRECTION_WEIGHT: number = 0.30;
 //#region Interfaces
 
 interface AgentBuildOptions {
+  /** Limit the first step of a scheduled check or its final repair. */
+  firstStepTools?: string[];
   onStepAsync?: OnStepCallback;
   getExtraTools?: () => ToolSet | null;
   extraTools?: ToolSet;
@@ -670,7 +672,9 @@ export abstract class BaseAgentBase {
         const useExtraTools: boolean = activeExtraTools !== null && extraToolNames.length > 0;
 
         // Compute the active tool name list for this step
-        const activeToolNames: (keyof typeof allTools)[] = useExtraTools
+        const required = stepNumber === 0 ? options.firstStepTools : undefined;
+        const choice = required?.length ? { toolChoice: "required" as const } : {};
+        const activeToolNames: (keyof typeof allTools)[] = required?.length ? required : useExtraTools
           ? (Object.keys(allTools) as (keyof typeof allTools)[])
           : (baseToolNames as (keyof typeof allTools)[]);
 
@@ -930,6 +934,7 @@ export abstract class BaseAgentBase {
           return {
             messages: compactedMessages,
             instructions: [instructions, creationPrompt].filter(Boolean).join("\n\n"),
+            ...choice,
             activeTools: activeToolNames,
           };
         }
@@ -943,13 +948,13 @@ export abstract class BaseAgentBase {
         // instructions to reset the carried state.
         if (extraToolNames.length > 0) {
           if (creationPrompt) {
-            return { ...recovery, instructions: `${effectiveInstructions}\n\n${creationPrompt}`, activeTools: activeToolNames };
+            return { ...recovery, instructions: `${effectiveInstructions}\n\n${creationPrompt}`, ...choice, activeTools: activeToolNames };
           }
 
-          return { ...recovery, instructions: effectiveInstructions, activeTools: activeToolNames };
+          return { ...recovery, instructions: effectiveInstructions, ...choice, activeTools: activeToolNames };
         }
 
-        return { ...recovery, instructions: effectiveInstructions, activeTools: activeToolNames };
+        return { ...recovery, instructions: effectiveInstructions, ...choice, activeTools: activeToolNames };
       },
     });
 

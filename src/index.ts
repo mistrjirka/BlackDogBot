@@ -288,9 +288,6 @@ async function mainAsync(): Promise<void> {
     message: string,
     errorPrefix: string,
     taskId?: string,
-    fallbackSuccessMessage?: string,
-    fallbackFailureMessage?: string,
-    logInvalidChannelWarning?: boolean,
   ): Promise<number> => {
     const notificationChannels = channelRegistry.getNotificationChannels();
 
@@ -300,17 +297,13 @@ async function mainAsync(): Promise<void> {
       {
         errorPrefix,
         taskId,
-        fallbackSuccessMessage,
-        fallbackFailureMessage,
-        logInvalidChannelWarning,
       },
       {
         hasAdapter: (platform) => messagingService.hasAdapter(platform),
         sendToChannelAsync: async (platform, channelId, outgoingMessage): Promise<void> => {
           const sender = messagingService.createSenderForChat(platform, channelId);
-          await sender(outgoingMessage);
+          if (await sender(outgoingMessage) === null) throw new Error("Channel did not accept the notification");
         },
-        getKnownTelegramChatIds: (): string[] => TelegramHandler.getInstance().getKnownChatIds(),
         logger,
       },
     );
@@ -368,9 +361,6 @@ async function mainAsync(): Promise<void> {
           message,
           "Failed to send cron message to",
           task.taskId,
-          "Sent notification via fallback chat ID",
-          "Fallback send also failed",
-          true,
         );
         if (!delivered) {
           throw new Error("No notification channel accepted the scheduled message");
@@ -402,9 +392,6 @@ async function mainAsync(): Promise<void> {
         message,
         "Failed to send failure notification to",
         task.taskId,
-        "Sent failure notification via fallback chat ID",
-        "Fallback send also failed",
-        true,
       );
     });
 
@@ -420,9 +407,6 @@ async function mainAsync(): Promise<void> {
         message,
         "Failed to send task-skipped notification to",
         task.taskId,
-        undefined,
-        "Fallback send for task-skipped notification failed",
-        false,
       );
     });
 

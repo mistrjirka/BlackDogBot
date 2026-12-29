@@ -431,6 +431,18 @@ describe("SchedulerService interval scheduling", () => {
       Date.now = realDateNow;
     });
 
+    it.each([
+      ["2026-03-28T10:00:00Z", "2026-03-29T07:00:00Z"],
+      ["2026-10-24T10:00:00Z", "2026-10-25T08:00:00Z"],
+      ["2026-12-29T08:00:00Z", "2026-12-30T08:00:00Z"],
+    ])("keeps daily times local and strictly in the future at %s", (now, next) => {
+      Date.now = () => Date.parse(now);
+      const task = createIntervalTask({ taskId: "daily", name: "daily",
+        every: { hours: 24, minutes: 0 }, offsetFromDayStart: { hours: 9, minutes: 0 },
+        timezone: "Europe/Prague" });
+      expect(scheduler["_resolveNextIntervalSlotMs"](task)).toBe(Date.parse(next));
+    });
+
     it("should resolve 18:00 Europe/Prague (CEST, UTC+2) to 16:00 UTC", () => {
       const fixedNow = Date.parse("2026-04-10T14:00:00.000Z");
       Date.now = vi.fn(() => fixedNow);

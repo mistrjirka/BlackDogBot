@@ -79,7 +79,7 @@ export class CronAgent extends BaseAgentBase {
     try {
       const scheduler = ConfigService.getInstance().getConfig().scheduler;
       const activation = "Execute the scheduled task according to your instructions.\n\n" +
-        getCurrentTimeContext(scheduler?.timezone);
+        getCurrentTimeContext(task.schedule.timezone || scheduler?.timezone);
       const run = new ScheduledRun(task, activation, scheduler?.historyTokens ?? 10_000,
         options.dryRun === true, options.traceCollector);
       try {
@@ -115,7 +115,7 @@ export class CronAgent extends BaseAgentBase {
       [policy, buildScheduledToolGuidance(Object.keys(tools))].filter(Boolean).join("\n\n") +
       `\n\n<task_context>\nTask: ${task.name}\nDescription: ${task.description}\nInstructions: ${task.instructions}\n</task_context>`;
     const appendCurrentTimeContext = (instruction: string): string =>
-      `${instruction}\n\n${getCurrentTimeContext(config.scheduler?.timezone)}`;
+      `${instruction}\n\n${getCurrentTimeContext(task.schedule.timezone || config.scheduler?.timezone)}`;
 
     let pendingRebuild: ICreateTableRebuildInfo | null = null;
     let rebuildCount: number = 0;
@@ -198,13 +198,14 @@ export class CronAgent extends BaseAgentBase {
       }
     };
 
-    const build = (available: ToolSet): void => this._buildAgent(
-      model, instructionsFor(tools), available,
-      { onStepAsync, shouldTerminateRun: () => pendingRebuild !== null || !!run.finish },
+    const build = (available: ToolSet, firstStepTools?: string[]): void => this._buildAgent(
+      model, instructionsFor(available), available,
+      { firstStepTools, onStepAsync, shouldTerminateRun: () => pendingRebuild !== null || run.shouldStop },
     );
-    build(tools);
+    build(tools, task.requireAnyResultFrom);
 
-    let currentInstruction = run.history.activation;
+    let currentInstruction = run.instruction;
+    let retriedObservation = false;
 
     // Shared store across the rebuild-restart loop: re-entering processMessageAsync
     // per restart would otherwise lose pre-restart variables (the dominant
@@ -249,8 +250,17 @@ export class CronAgent extends BaseAgentBase {
         pendingRebuild = null;
       }
 
+      // Never turn a skipped check into a successful report. If the provider
+      // ignored required tool choice, retry once only before any tools ran.
+      if (run.needsObservation && !run.hasToolCalls && !retriedObservation) {
+        retriedObservation = true;
+        currentInstruction = "No check ran. Call a source tool now. Do not write a report from history.";
+        build(tools, task.requireAnyResultFrom);
+        continue;
+      }
+      run.requireObservation();
       // A prose-only answer can only be repaired with the terminal tool.
-      build({ finish_task: tools.finish_task });
+      build({ finish_task: tools.finish_task }, ["finish_task"]);
       await this.processMessageAsync(
         "End now with finish_task only. Use the existing results. Do not repeat any work.",
         undefined, variableStore, run,

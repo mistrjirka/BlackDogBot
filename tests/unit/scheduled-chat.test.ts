@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { tool } from "ai";
+import { z } from "zod";
+import { scheduledTaskSchema } from "../../src/shared/schemas/cron.schemas.js";
 import { MockLanguageModelV4 } from "ai/test";
 import { writeTestConfigAsync } from "../helpers/test-config.js";
 import { CronAgent } from "../../src/agent/cron-agent.js";
@@ -39,6 +42,18 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+async function configure(model: MockLanguageModelV4) {
+  await writeTestConfigAsync(join(dir, "config.yaml"));
+  await ConfigService.getInstance().initializeAsync();
+  vi.spyOn(PromptService.getInstance(), "getPromptAsync").mockResolvedValue("Scheduled job");
+  vi.spyOn(McpService.getInstance(), "ensureConnectedAsync").mockResolvedValue();
+  const ai = AiProviderService.getInstance();
+  vi.spyOn(ai, "getModel").mockReturnValue(model);
+  vi.spyOn(ai, "getContextWindow").mockReturnValue(32000);
+  vi.spyOn(ai, "getSupportsVision").mockReturnValue(false);
+  vi.spyOn(ai, "getStructuredOutputMode").mockReturnValue("tool_emulated");
+}
+
 describe("Scheduled task chat", () => {
   it("imports JSON and LanceDB chronologically, skips other tasks and survives retries", async () => {
     const path = join(dir, "vectors");
@@ -60,11 +75,11 @@ describe("Scheduled task chat", () => {
     expect(await migrateTaskHistory([legacy], path)).toBe(0);
     const h = new TaskHistory(task.taskId, "check", true);
     try {
-      const turns = h.messages(10000);
-      expect(turns).toHaveLength(6);
-      expect(turns[1].content).toContain("older notes");
-      expect(turns[3].content).toContain("same message");
-      expect(turns[5].content).toContain("newer");
+      const turns = h.context(10000);
+      expect(turns).toContain("older notes");
+      expect(turns.indexOf("same message")).toBeLessThan(turns.indexOf("newer"));
+      expect(turns).toContain("Sent: newer");
+      expect(turns).not.toContain("finish_task");
       expect(JSON.stringify(turns)).not.toContain("private elsewhere");
       expect(h.read().runs?.map(r => r.delivery)).toEqual(["dispatched", "dispatched", "historical"]);
     } finally { h.close(); }
@@ -77,7 +92,7 @@ describe("Scheduled task chat", () => {
         { kind: "message", at: task.createdAt, text: "ok" },
         { kind: "message", at: "invalid", text: "bad" },
       ], true)).toThrow();
-      expect(h.messages(10000)).toEqual([]);
+      expect(h.context(10000)).toBe("");
       expect(TaskHistory.hasImported(task.taskId)).toBe(false);
     } finally { h.close(); }
   });
@@ -91,12 +106,13 @@ describe("Scheduled task chat", () => {
       h.close();
     }
     const h = new TaskHistory(task.taskId, "dry run", true);
-    const all = h.messages(10000);
-    expect(all.length).toBe(14);
-    expect(h.messages(0)).toEqual([]);
-    const budget = countTokens(all.slice(-4));
-    expect(h.messages(budget)).toEqual(all.slice(-4));
-    expect(h.messages(budget - 1)).toEqual(all.slice(-2));
+    const all = h.context(10000);
+    expect(all).toContain("result 1");
+    expect(h.context(0)).toBe("");
+    const lastTwo = all.replace(/^Run #[1-5] .*\n/gm, "");
+    const budget = countTokens([{ role: "user", content: lastTwo }]);
+    expect(h.context(budget)).toBe(lastTwo);
+    expect(h.context(budget - 1)).not.toContain("result 6");
     expect(JSON.stringify(all)).not.toContain("probe");
     const page = h.read();
     expect(page.nextBefore).toBe(3);
@@ -107,11 +123,11 @@ describe("Scheduled task chat", () => {
     h.finish(alert, "dispatched");
     h.close();
     const other = new TaskHistory("other", "start", true);
-    expect(other.messages(10000)).toEqual([]);
+    expect(other.context(10000)).toBe("");
     expect(other.read(undefined, 1)).toHaveProperty("error");
     other.close();
     const again = new TaskHistory(task.taskId, "start", true);
-    expect(again.messages(10000)).toEqual(all);
+    expect(again.context(10000)).toEqual(all);
     again.close();
   });
 
@@ -126,7 +142,7 @@ describe("Scheduled task chat", () => {
     run.history.close();
     const h = new TaskHistory(task.taskId, "read", true);
     expect(JSON.parse(h.read(undefined, 1, 1).page!).captured[0].value).toBe("detail-only");
-    expect(JSON.stringify(h.messages(10000))).not.toContain("detail-only");
+    expect(JSON.stringify(h.context(10000))).not.toContain("detail-only");
     h.close();
   });
 
@@ -136,7 +152,7 @@ describe("Scheduled task chat", () => {
     await expect(run.complete(async () => { throw Error("offline"); })).rejects.toThrow("offline");
     run.history.close();
     const h = new TaskHistory(task.taskId, "read", true);
-    const prompt = JSON.stringify(h.messages(200));
+    const prompt = JSON.stringify(h.context(200));
     expect(prompt).toContain("failed");
     expect(prompt).toContain("private");
     expect(prompt).not.toContain("hello");
@@ -174,6 +190,90 @@ describe("Scheduled task chat", () => {
     expect(ui.mock.calls).toEqual([[task.name, alert.message]]);
   });
 
+  it("rejects unavailable or history-only observation requirements", () => {
+    for (const name of ["unknown", "send_message", "get_run_history"]) {
+      expect(scheduledTaskSchema.safeParse({ ...task, tools: ["get_run_history", ...task.tools],
+        requireAnyResultFrom: [name] }).success).toBe(false);
+    }
+  });
+
+  it("does not deliver on stale history, tool errors, empty results or mixed finishes", async () => {
+    const run = new ScheduledRun({ ...task, tools: ["probe", "finish_task"],
+      requireAnyResultFrom: ["probe"] }, "start", 10000, false);
+    const finish = run.tools().finish_task.execute!;
+    const sender = vi.fn();
+    const probe = (value: string, error = false) => run.onStep([
+      { role: "assistant", content: [{ type: "tool-call", toolName: "probe", toolCallId: "p", input: {} }] },
+      { role: "tool", content: [{ type: "tool-result", toolName: "probe", toolCallId: "p",
+        output: { type: error ? "error-text" : "text", value } }] },
+    ]);
+    try {
+      probe("[]");
+      probe("timed out", true);
+      probe('[{"type":"text","text":"MCP_TOOL_FAILED (isError=true)"},{"type":"text","text":"rate limited"}]');
+      expect(await finish(alert, { toolCallId: "bad", messages: [] })).toHaveProperty("error");
+      await expect(run.complete(sender)).rejects.toThrow("no successful source");
+      probe("fresh");
+      await finish(alert, { toolCallId: "ok", messages: [] });
+      run.onStep([{ role: "assistant", content: [
+        { type: "tool-call", toolName: "probe", toolCallId: "extra", input: {} },
+        { type: "tool-call", toolName: "finish_task", toolCallId: "ok", input: alert },
+      ] }]);
+      await expect(run.complete(sender)).rejects.toThrow("without finish_task");
+      expect(sender).not.toHaveBeenCalled();
+      await finish(alert, { toolCallId: "alone", messages: [] });
+      sender.mockResolvedValue(null);
+      await expect(run.complete(sender)).rejects.toThrow("not accepted");
+      await expect(run.complete(sender)).rejects.toThrow("already completed");
+      expect(sender).toHaveBeenCalledTimes(1);
+    } finally { run.history.close(); }
+    const h = new TaskHistory(task.taskId, "check", true);
+    try { expect(h.read(undefined, 1).delivery).toBe("failed"); } finally { h.close(); }
+  });
+
+  it("recovers a copied report with fresh work before a finish-only retry", async () => {
+    const probe = vi.fn(async () => "fresh result");
+    const name = "mcp.example.search";
+    const watcher = { ...task, tools: [name, "finish_task"], requireAnyResultFrom: [name] };
+    const h = new TaskHistory(task.taskId, "earlier", false);
+    h.finish(alert, "dispatched");
+    h.close();
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        const i = ++calls;
+        const usage = { inputTokens: { total: 250 }, outputTokens: { total: 20 } };
+        if (i === 1 || i === 3) return {
+          content: [{ type: "text", text: JSON.stringify({ runId: 2, finish_task: alert }) }],
+          finishReason: { unified: "stop", raw: "stop" }, usage, warnings: [],
+        };
+        return {
+          content: [{ type: "tool-call", toolCallId: "id" + i, toolName: i === 2 ? name : "finish_task",
+            input: JSON.stringify(i === 2 ? {} : silent) }],
+          finishReason: { unified: "tool-calls", raw: "tool_calls" }, usage, warnings: [],
+        };
+      },
+    });
+    await configure(model);
+    vi.spyOn(McpService.getInstance(), "getTools").mockReturnValue({
+      [name]: tool({ inputSchema: z.object({}), execute: probe }),
+    });
+    const send = vi.fn();
+    const result = await CronAgent.getInstance().executeTaskAsync(watcher, send);
+    expect(result.text).toBe("stable");
+    expect(send).not.toHaveBeenCalled();
+    expect(probe).toHaveBeenCalledTimes(1);
+    const attempts = model.doGenerateCalls;
+    expect(attempts).toHaveLength(4);
+    for (const attempt of attempts.slice(0, 2)) {
+      expect(attempt.tools?.map(t => t.name)).toEqual([name]);
+      expect(attempt.toolChoice?.type).toBe("required");
+    }
+    expect(attempts[2].tools?.map(t => t.name)).toContain("finish_task");
+    expect(attempts[3].tools?.map(t => t.name)).toEqual(["finish_task"]);
+    expect(attempts[3].toolChoice?.type).toBe("required");
+  });
+
   it("runs the real SDK loop, retains silent turns, uses normal mid-run compaction and stops at finish", async () => {
     let calls = 0;
     const compact = vi.spyOn(checkpoint, "compactWithCheckpointAsync").mockImplementation(async (opts) => ({
@@ -199,15 +299,7 @@ describe("Scheduled task chat", () => {
         };
       },
     });
-    await writeTestConfigAsync(join(dir, "config.yaml"));
-    await ConfigService.getInstance().initializeAsync();
-    vi.spyOn(PromptService.getInstance(), "getPromptAsync").mockResolvedValue("Scheduled job");
-    vi.spyOn(McpService.getInstance(), "ensureConnectedAsync").mockResolvedValue();
-    const ai = AiProviderService.getInstance();
-    vi.spyOn(ai, "getModel").mockReturnValue(model);
-    vi.spyOn(ai, "getContextWindow").mockReturnValue(32000);
-    vi.spyOn(ai, "getSupportsVision").mockReturnValue(false);
-    vi.spyOn(ai, "getStructuredOutputMode").mockReturnValue("tool_emulated");
+    await configure(model);
     const send = vi.fn().mockResolvedValue("captured");
     const exec = () => CronAgent.getInstance().executeTaskAsync(task, send);
     expect((await exec()).text).toBe("stable");
@@ -218,6 +310,7 @@ describe("Scheduled task chat", () => {
     expect(compact).toHaveBeenCalledTimes(1);
     const second = model.doGenerateCalls[1];
     expect(JSON.stringify(second.prompt)).toContain("stable");
+    expect(second.prompt.some(m => m.role === "assistant")).toBe(false);
     expect(JSON.stringify(second.prompt)).toContain("after completed run #1");
     expect(second.tools?.map(x => x.name)).toContain("finish_task");
     expect(second.tools?.map(x => x.name)).not.toContain("send_message");
@@ -225,10 +318,11 @@ describe("Scheduled task chat", () => {
     const h = new TaskHistory(task.taskId, "read", true);
     expect(h.read(undefined, 2).steps).toEqual([1, 2]);
     expect(h.read(undefined, 2, 2).page).toContain("finish_task");
-    expect(JSON.stringify(h.messages(10000))).not.toContain("COMPACTED");
+    expect(JSON.stringify(h.context(10000))).not.toContain("COMPACTED");
     h.close();
     // A prose-only answer can be repaired, with no second opportunity for side effects.
     expect((await exec()).text).toBe("stable");
+    expect(model.doGenerateCalls[4].toolChoice).toEqual({ type: "required" });
     expect(model.doGenerateCalls[4].tools?.map(t => t.name)).toEqual(["finish_task"]);
     expect(JSON.stringify(model.doGenerateCalls[4].prompt)).toContain("unrouted prose");
     expect(send.mock.calls).toEqual([["changed"]]);
