@@ -263,6 +263,34 @@ describe("Scheduled task chat", () => {
     } finally { report.history.close(); }
   });
 
+  it("offers one review for private run references while leaving unrelated identifiers alone", async () => {
+    const h = new TaskHistory(task.taskId, "first", false);
+    h.finish(alert, "dispatched");
+    h.close();
+    const checkpoint = new TaskHistory(task.taskId, "second", false);
+    checkpoint.finish(silent, "silent");
+    checkpoint.close();
+    for (const [message, review] of [
+      ["Compared with run #1, new price", true],
+      ["New price since Run #2", true],
+      ["See issue #1 and public run #200", false],
+    ] as const) {
+      const job = new ScheduledRun(task, "again", 5000, true);
+      try {
+        const finish = job.tools().finish_task.execute!;
+        const opts = { toolCallId: "check", messages: [] };
+        const result = await finish({ ...alert, message }, opts);
+        expect(result).toMatchObject({ finished: !review });
+        if (review) {
+          expect(result).toMatchObject({ review: expect.stringContaining("internal run numbers") });
+          expect(job.shouldStop).toBe(false);
+          expect(await finish({ ...alert, message }, opts)).toMatchObject({ finished: true });
+        }
+        expect(job.finish?.message).toBe(message);
+      } finally { job.history.close(); }
+    }
+  });
+
   it("passes the model's Markdown unchanged from a web watcher to Telegram and history", async () => {
     const name = "mcp.searxng.searxng_web_search";
     const watcher = { ...task, tools: [name, "finish_task"], requireAnyResultFrom: [name] };

@@ -12,7 +12,7 @@ import { redactSensitiveData } from "../utils/log-redaction.js";
 
 export const finishSchema = z.object({
   notify: z.boolean(),
-  message: z.string().describe("Only the requested user-facing Markdown. Empty for silence. Keep private notes out."),
+  message: z.string().describe("Only the requested user-facing Markdown. Empty for silence. Keep scan details and internal run numbers in summary."),
   summary: z.string().trim().min(1).max(4000).describe("Private findings, comparison values, coverage and pending work."),
 });
 export type Finish = z.infer<typeof finishSchema>;
@@ -64,6 +64,16 @@ export class TaskHistory {
     }
     return undefined;
   }
+  // The prompt labels records as Run #N. Only prompt for review when the
+  // number belongs to this watcher's checkpoint or an alert shown to it.
+  mentionsHistoryRun(message: string): boolean {
+    for (const match of message.matchAll(/\brun\s+#([1-9]\d*)\b/gi)) {
+      const id = Number(match[1]);
+      if (id === this.checkpoint || this.sent.has(id)) return true;
+    }
+    return false;
+  }
+
   readonly activation: string;
 
   constructor(taskId: string, activation: string, dryRun: boolean) {

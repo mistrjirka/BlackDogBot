@@ -117,10 +117,16 @@ export class ScheduledRun {
           if (value.notify && !value.message.trim()) return { error: "A notification needs a message." };
           if (value.notify && this.changesOnly && !this.reviewedCopy) {
             const prior = this.history.copiedFrom(value.message);
-            if (prior !== undefined) {
+            const mentionsRun = this.history.mentionsHistoryRun(value.message);
+            if (prior !== undefined || mentionsRun) {
               this.reviewedCopy = true;
-              return { finished: false, review: "Nothing sent. The draft repeats the opening of a message already delivered in run #" +
-                prior + ". Compare against the delivered facts. Call finish_task alone again. Send only the new development, or use notify=false and an empty message if nothing changed. An actual recurrence may use the same wording." };
+              const review = [
+                "Nothing sent.",
+                prior !== undefined && "The opening repeats a delivered alert. Compare the facts. An actual recurrence may use the same wording.",
+                mentionsRun && "Move internal run numbers and scan comparisons to summary. Keep requested public identifiers in message.",
+                "Call finish_task alone again. Send only the new development, or use notify=false and an empty message if nothing changed.",
+              ].filter(Boolean).join(" ");
+              return { finished: false, review };
             }
           }
           this.finish = { summary: value.summary, notify: value.notify, message: value.notify ? value.message : "" };
