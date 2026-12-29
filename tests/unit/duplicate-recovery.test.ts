@@ -35,6 +35,15 @@ describe("progress evaluation",()=>{
     expect(s.adviserAttemptsRemaining).toBe(2);
   });
 
+  it("provides both the original task and the latest steering to the reviewer", async () => {
+    const ask = mockReview("progress");
+    const messages: ModelMessage[] = [{role:"user", content:"[STEER] Check that now"}, ...history.slice(1)];
+    await new DuplicateLoopHandler().handleAsync(loop, 3, messages, state(), undefined, "Check the weather display");
+    expect(JSON.parse(String(ask.mock.calls[0][0].prompt))).toMatchObject({
+      originalTask: "Check the weather display", currentTask: "[STEER] Check that now",
+    });
+  });
+
   it("only stops after two attempted recoveries and a third stuck verdict",async()=>{
     const ask=mockReview("stuck");
     const handler=new DuplicateLoopHandler();

@@ -1071,6 +1071,7 @@ export class MainAgent extends BaseAgentBase {
         queuedSteering.sort((a: string, b: string): number => Number(isAdviser(b)) - Number(isAdviser(a)));
         for (const steeringMessage of queuedSteering) {
           const automated: boolean = isAdviser(steeringMessage);
+          if (!automated) this._resetDuplicateLoopEscalation(chatId);
           const steeringModelMessage: ModelMessage = automated
             ? { role: "assistant", content: `[AUTOMATED ADVISER SUGGESTION] ${steeringMessage}` }
             : { role: "user", content: `[STEER] ${steeringMessage}` };
@@ -1257,7 +1258,7 @@ private async _activateFallbackAndReinitializeAsync(
       const session = this._sessions.get(chatId);
       if (!session) return EDuplicateLoopAction.HardStop;
       return handler.handleAsync(loopInfo, stepNumber, messages, session.duplicateLoopEscalation,
-        session.abortController?.signal);
+        session.abortController?.signal, session.currentUserTask);
     };
   }
 
