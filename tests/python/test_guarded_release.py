@@ -46,6 +46,20 @@ class JournalReadinessTests(unittest.TestCase):
         entry.update(overrides)
         return entry
 
+    def test_failure_report_uses_scoped_markers_when_user_journal_empty(self):
+        marker = json.dumps(self.entry(MESSAGE=guard.DAEMON_READY_PROTOCOL))
+        for first in (subprocess.CompletedProcess([], 0, ""), PermissionError()):
+            with self.subTest(first=first), tempfile.TemporaryDirectory() as state, patch.object(
+                    guard, "run", side_effect=[first, subprocess.CompletedProcess([], 0, marker)]) as run:
+                log = guard.save_journal(self.unit, Path(state), "failed", 100.5)
+                self.assertEqual(log.read_text(), marker)
+                args = run.call_args.args[0]
+                self.assertIn("_SYSTEMD_USER_UNIT=" + self.unit, args)
+                self.assertIn("_UID=" + str(os.getuid()), args)
+                self.assertIn("MESSAGE=" + guard.DAEMON_READY_PROTOCOL, args)
+                self.assertIn("@100", args)
+                self.assertIn("--output-fields=MESSAGE,_SYSTEMD_INVOCATION_ID", args)
+
     def test_user_journal_does_not_need_fallback(self):
         with patch.object(guard, "run", side_effect=self.journal([], user_log=self.ready)) as run:
             self.assertTrue(guard.has_readiness(self.unit, self.invocation, 100))

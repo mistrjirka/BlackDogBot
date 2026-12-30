@@ -574,6 +574,40 @@ def validate_candidate(release: Path, state: Path, revision: str, log: Path) -> 
     return release
 
 
+def support_legacy_journal(guard) -> None:
+    """Keep the pinned guard's activation and stability checks on older releases."""
+    if hasattr(guard, "has_readiness") or not hasattr(guard, "DAEMON_READY_PROTOCOL"):
+        return
+    original = guard.run
+    daemon = guard.DAEMON_READY_PROTOCOL
+    telegram = guard.TELEGRAM_READY_PROTOCOL
+
+    def run_with_fallback(argv, **kwargs):
+        # Only adapt the old health probe. Never change service commands,
+        # migration calls or failure-log collection.
+        if not (len(argv) == 10 and argv[:3] == ["journalctl", "--user", "-u"]
+                and UNIT.fullmatch(argv[3])
+                and re.fullmatch(r"_SYSTEMD_INVOCATION_ID=[0-9a-f]{32}", argv[4])
+                and argv[5] == "--since" and re.fullmatch(r"@[0-9]+", argv[6])
+                and argv[7:] == ["--no-pager", "-o", "cat"]):
+            return original(argv, **kwargs)
+        try:
+            result = original(argv, **kwargs)
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            pass
+        else:
+            lines = set(result.stdout.splitlines())
+            if ((daemon in lines or guard.STARTED in result.stdout)
+                    and (lines.intersection(telegram) or any(m in result.stdout for m in guard.TELEGRAM_READY))):
+                return result
+        # Return one source only. The guard checks both markers again.
+        return original(["journalctl", "--system", f"_SYSTEMD_USER_UNIT={argv[3]}",
+                         f"_UID={os.getuid()}", *[f"MESSAGE={m}" for m in (daemon, *telegram)],
+                         *argv[4:]], **kwargs)
+
+    guard.run = run_with_fallback
+
+
 def load_guard(candidate: Path):
     source = candidate / "scripts/guarded-release.py"
     spec = importlib.util.spec_from_file_location("blackdogbot_candidate_guard_" + uuid.uuid4().hex, source)
@@ -583,6 +617,7 @@ def load_guard(candidate: Path):
     signature = inspect.signature(module.activate)
     if not {"runtime_cwd", "database_source"}.issubset(signature.parameters):
         fail("The selected release lacks the supported upgrade protocol.")
+    support_legacy_journal(module)
     return module
 
 

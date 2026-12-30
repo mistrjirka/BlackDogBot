@@ -198,20 +198,23 @@ def service_state(unit: str) -> tuple[str, int]:
     return active, pid
 
 
+def system_readiness_query(unit: str) -> list[str]:
+    # Only read this owner's service markers from the system journal.
+    # Same-field MESSAGE matches are ORed, different fields are ANDed.
+    markers = (DAEMON_READY_PROTOCOL, STARTED, *TELEGRAM_READY_PROTOCOL, *TELEGRAM_READY)
+    return ["journalctl", "--system", f"_SYSTEMD_USER_UNIT={unit}", f"_UID={os.getuid()}",
+            *[f"MESSAGE={marker}" for marker in markers]]
+
+
 def has_readiness(unit: str, invocation: str, started_at: float) -> bool:
     # Volatile journald stores user-service messages in the system journal.
     # Trusted journal fields keep the fallback scoped to this service owner
     # and invocation; do not combine partial evidence from the two queries.
     scope = [f"_SYSTEMD_INVOCATION_ID={invocation}", "--since", f"@{int(started_at)}",
              "--no-pager", "-o", "cat"]
-    # Same-field MESSAGE matches are ORed by journalctl; the trusted identity
-    # fields are ANDed. Only capture readiness markers from the system journal.
-    markers = [f"MESSAGE={x}" for x in (DAEMON_READY_PROTOCOL, STARTED,
-                                      *TELEGRAM_READY_PROTOCOL, *TELEGRAM_READY)]
     queries = [
         ["journalctl", "--user", "-u", unit, *scope],
-        ["journalctl", "--system", f"_SYSTEMD_USER_UNIT={unit}", f"_UID={os.getuid()}",
-         *markers, *scope],
+        [*system_readiness_query(unit), *scope],
     ]
     for query in queries:
         try:
@@ -264,10 +267,23 @@ def health(unit: str, before_pid: int, started_at: float, *, timeout: int = 75) 
 
 def save_journal(unit: str, state: Path, prefix: str, since: float) -> Path:
     dest = state / "reports" / (prefix + ".journal.log")
-    try:
-        text = run(["journalctl", "--user", "-u", unit, "--since", f"@{int(since)}", "--no-pager", "-o", "cat"], timeout=15).stdout
-    except Exception:
-        text = "Journal unavailable\n"
+    scope = ["--since", f"@{int(since)}", "--no-pager", "--quiet"]
+    # The service is already stopped. Label markers with their invocation
+    # rather than treating this diagnostic report as a readiness decision.
+    queries = [
+        ["journalctl", "--user", "-u", unit, *scope, "-o", "cat"],
+        [*system_readiness_query(unit), *scope, "-n", "200", "-o", "json",
+         "--output-fields=MESSAGE,_SYSTEMD_INVOCATION_ID"],
+    ]
+    text = "No user journal entries or system readiness markers available.\n"
+    for query in queries:
+        try:
+            output = run(query, timeout=15, separate_stderr=True).stdout
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            continue
+        if output.strip():
+            text = output
+            break
     write_atomic(dest, text[-50000:])
     return dest
 
