@@ -5,9 +5,9 @@ import type { ToolSet } from "ai";
 const DESCRIPTIONS: Readonly<Record<string, string>> = {
   add_once: "Create a one-time reminder/task. Supply exact local date and time, self-contained instructions, permitted tools, and notification choice.",
   add_interval: "Create a recurring task. Supply interval, day-start offset, timezone, self-contained instructions, permitted tools, and notification choice.",
-  edit_once: "Modify a one-time task's non-instruction fields. Call get_timed first. Use edit_instructions for its instructions.",
-  edit_interval: "Modify a recurring task's non-instruction fields. Call get_timed first. Use edit_instructions for its instructions.",
-  edit_instructions: "First inspect with get_timed and consult the scheduled-tasks skill. Replace the full instructions, preserving unrelated requirements.",
+  edit_once: "Modify a one-time task's non-instruction fields. Call get_timed first. Changing the description clears run history. Use edit_instructions for its instructions.",
+  edit_interval: "Modify a recurring task's non-instruction fields. Call get_timed first. Changing the description clears run history. Use edit_instructions for its instructions.",
+  edit_instructions: "First inspect with get_timed and consult the scheduled-tasks skill. Replace the full instructions, preserving unrelated requirements. This clears run history.",
   run_cmd: "Run shell commands in fresh shells; background mode returns handleId for input/status/output/stop. Shell cannot read blackboard variables. Pipeline exit status may mask failures: use set -o pipefail.",
   run_cmd_input: "Write input or a special controlKey to a background PTY handle. Provide exactly one; control keys add no newline. Terminal echo is not proof of consumption.",
   write_file: "Overwrite or create a UTF-8 file. Existing files must first be read with read_file. Relative paths resolve in ~/.blackdogbot/workspace/.",

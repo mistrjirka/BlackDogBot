@@ -123,6 +123,8 @@ python3 scripts/upgrade.py apply --state /absolute/data/directory/deploy
 
 The upgrader reuses verified candidate work, completes interrupted atomic file updates, and asks the guard to resume a pending activation. It refuses to overwrite files that another edit changed after preparation. An interrupted administrator step can be repeated using the same printed administrator command.
 
+If an older upgrade reports `activation_committed_unhealthy` and the user journal is empty, check the accepted service before retrying. On hosts with volatile journals, the service owner needs read access to the matching system journal entries. If the service was stopped, inspect the report and restart the accepted service explicitly once safe. Run the command above with the **updated standalone upgrader** and the same state directory. The old candidate's own upgrader still checks only the user journal. Wait for a healthy result before selecting another revision.
+
 If the candidate failed before acceptance and the guard restored compatible data, recover the previous service layout with:
 
 ```sh

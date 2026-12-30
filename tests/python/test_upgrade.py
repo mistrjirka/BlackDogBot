@@ -197,6 +197,54 @@ class FileTests(UpgradeFixture):
         self.assertEqual(outside.read_bytes(), b'private')
 
 
+class LegacyGuardTests(unittest.TestCase):
+    unit = 'blackdogbot.service'
+    invocation = '_SYSTEMD_INVOCATION_ID=' + 'a' * 32
+    query = ['journalctl', '--user', '-u', unit, invocation, '--since', '@100', '--no-pager', '-o', 'cat']
+    daemon = 'BLACKDOGBOT_READY daemon ready'
+    telegram = 'BLACKDOGBOT_READY telegram ready'
+    ready = daemon + '\n' + telegram
+
+    def legacy(self, *responses):
+        self.command = Mock(side_effect=responses)
+        guard = SimpleNamespace(run=self.command, DAEMON_READY_PROTOCOL=self.daemon,
+                                TELEGRAM_READY_PROTOCOL=(self.telegram, 'BLACKDOGBOT_READY telegram disabled'),
+                                STARTED='BlackDogBot daemon is running.', TELEGRAM_READY=('Telegram bot is now receiving updates.',))
+        upgrade.support_legacy_journal(guard)
+        return guard
+
+    def test_pinned_guard_falls_back_on_empty_or_failed_user_query(self):
+        for first in (result('-- No entries --'), subprocess.CalledProcessError(1, self.query)):
+            with self.subTest(first=first):
+                guard = self.legacy(first, result(self.ready))
+                self.assertEqual(guard.run(self.query, timeout=10).stdout, self.ready)
+                self.command.assert_called_with(
+                    ['journalctl', '--system', '_SYSTEMD_USER_UNIT=' + self.unit, '_UID=' + str(os.getuid()),
+                     'MESSAGE=' + self.daemon, 'MESSAGE=' + self.telegram, 'MESSAGE=BLACKDOGBOT_READY telegram disabled',
+                     *self.query[4:]], timeout=10)
+
+    def test_never_merge_partial_sources_or_bypass_read_errors(self):
+        guard = self.legacy(result(self.daemon), result(self.telegram))
+        self.assertEqual(guard.run(self.query).stdout, self.telegram)
+        guard = self.legacy(result(), PermissionError())
+        with self.assertRaises(PermissionError):
+            guard.run(self.query)
+
+    def test_complete_user_log_and_other_commands_do_not_fall_back(self):
+        for argv, output in ((self.query, self.ready), (['systemctl', '--user', 'show', self.unit], ''),
+                             (self.query[:4] + self.query[5:], ''), (self.query[:4] + ['_SYSTEMD_INVOCATION_ID='] + self.query[5:], '')):
+            with self.subTest(argv=argv):
+                guard = self.legacy(result(output))
+                self.assertEqual(guard.run(argv).stdout, output)
+                self.command.assert_called_once_with(argv)
+
+    def test_current_guard_handles_its_own_journal(self):
+        command = Mock()
+        guard = SimpleNamespace(run=command, has_readiness=Mock(), DAEMON_READY_PROTOCOL=self.daemon)
+        upgrade.support_legacy_journal(guard)
+        self.assertIs(guard.run, command)
+
+
 class PlanAndApplyTests(UpgradeFixture):
     def test_cli_plan_is_read_only_and_supports_pnpm_separator(self):
         with patch.object(upgrade, 'os') as fake_os, patch.object(upgrade.pwd, 'getpwuid', return_value=self.account), patch.object(upgrade, 'select_saved_operation', return_value=None), patch.object(upgrade, 'build_plan', return_value=self.operation), patch.object(upgrade, 'private_directory') as private, patch.object(upgrade, 'apply_operation') as apply, contextlib.redirect_stdout(io.StringIO()) as output:

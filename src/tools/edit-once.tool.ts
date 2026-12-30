@@ -6,7 +6,7 @@ import { executeCronEditAsync, type ICronEditResult } from "./cron-edit-helper.j
 import type { IScheduledTask } from "../shared/types/index.js";
 
 const TOOL_NAME: string = "edit_once";
-const TOOL_DESCRIPTION: string = "Modify an existing one-time scheduled task. " + "You can patch non-instruction fields (name, description, tools, skills, year/month/day/hour/minute, timezone, notifyUser, enabled). " + "List finish_task for conditional alerts. Each job saves its own history. " + "IMPORTANT: You MUST call 'get_timed' first to retrieve the current task configuration before using this tool.";
+const TOOL_DESCRIPTION: string = "Modify an existing one-time scheduled task. " + "You can patch non-instruction fields (name, description, tools, skills, year/month/day/hour/minute, timezone, notifyUser, enabled). " + "List finish_task for conditional alerts. Changing the description clears run history. " + "IMPORTANT: You MUST call 'get_timed' first to retrieve the current task configuration before using this tool.";
 
 const executeEditOnce = async (input: { taskId: string; name?: string; description?: string; tools?: string[]; skills?: string[]; year?: number; month?: number; day?: number; hour?: number; minute?: number; timezone?: string; notifyUser?: boolean; enabled?: boolean; messageDedupEnabled?: boolean }, _context: ToolExecuteContext): Promise<ICronEditResult> => {
   const { taskId, name, description, tools, skills, year, month, day, hour, minute, timezone, notifyUser, enabled, messageDedupEnabled } = input;

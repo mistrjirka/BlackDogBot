@@ -122,7 +122,7 @@ export class ScheduledRun {
     if (!finish) throw new Error("Scheduled task ended without finish_task");
     this.completed = true;
     this.history.finish(finish, finish.notify ? "pending" : "silent");
-    if (finish.notify) {
+    if (finish.notify && !this.history.wasReset) {
       let receipt;
       try {
         receipt = await sender(finish.message);

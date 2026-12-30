@@ -6,6 +6,8 @@ import { restoreTestDataDir, writeTestConfigAsync } from "../../helpers/test-con
 
 import { ConfigService } from "../../../src/services/config.service.js";
 import { LoggerService } from "../../../src/services/logger.service.js";
+import { ScheduledRun } from "../../../src/agent/scheduled-run.js";
+import { TaskHistory } from "../../../src/services/task-history.js";
 import { SchedulerService } from "../../../src/services/scheduler.service.js";
 import { resetSingletons } from "../../utils/test-helpers.js";
 import type { IScheduledTask, IScheduleInterval } from "../../../src/shared/types/index.js";
@@ -113,6 +115,96 @@ describe("SchedulerService interval scheduling", () => {
   }
 
   //#endregion Helpers
+
+  describe("task history after edits", () => {
+    const alert = { notify: true, summary: "old checkpoint", message: "old report" };
+
+    async function seed(taskId: string): Promise<IScheduledTask> {
+      const task = createIntervalTask({ taskId, name: "Monitor" });
+      task.enabled = false;
+      task.tools = ["finish_task"];
+      task.messageDedupEnabled = true;
+      task.lastRunAt = task.createdAt;
+      task.lastRunStatus = "success";
+      task.messageHistory = [{ messageId: "1", sentAt: task.createdAt, content: "legacy report" }];
+      task.messageSummary = "legacy checkpoint";
+      task.summaryGeneratedAt = task.createdAt;
+      await scheduler.addTaskAsync(task);
+      const old = new TaskHistory(taskId, "old check", false);
+      try {
+        old.record(1, ["old tool result"]);
+        old.finish(alert, "dispatched");
+        old.recordDelivery([{ target: "test", status: "dispatched", id: "receipt" }]);
+      } finally { old.close(); }
+      return task;
+    }
+
+    it.each(["description", "instructions"])("clears just this task after a %s change, including after restart", async field => {
+      const task = await seed("edited");
+      await seed("untouched");
+      await scheduler.updateTaskAsync(task.taskId, { [field]: "New objective" });
+      await scheduler.stopAsync();
+      await scheduler.startAsync();
+      const saved = await scheduler.getTaskAsync(task.taskId);
+      expect(saved).toMatchObject({
+        [field]: "New objective", messageHistory: [], messageSummary: null, summaryGeneratedAt: null,
+        lastRunAt: null, lastRunStatus: null, lastRunError: null,
+      });
+      const fresh = new ScheduledRun(saved!, "new check", 10000, false);
+      const other = new TaskHistory("untouched", "check", true);
+      try {
+        expect(await fresh.buildInstruction()).toBe("new check");
+        expect(fresh.history.read().runs).toEqual([]);
+        expect(fresh.history.deliveries().delivered).toEqual([]);
+        expect(other.context(10000)).toContain("old report");
+        // Even when SQLite reuses the first run ID, old steps and receipts must be gone.
+        fresh.history.record(1, ["new result"]);
+        fresh.history.finish({ ...alert, message: "new report" }, "dispatched");
+        fresh.history.recordDelivery([{ target: "test", status: "dispatched", id: "receipt" }]);
+      } finally { fresh.history.close(); other.close(); }
+    });
+
+    it("keeps history on no-op, schedule, name and enabled changes", async () => {
+      const task = await seed("retained");
+      await scheduler.updateTaskAsync(task.taskId, {
+        name: "Renamed", description: task.description, instructions: task.instructions,
+        schedule: { ...task.schedule, timezone: "Europe/Prague" },
+      });
+      await scheduler.setTaskEnabledAsync(task.taskId, true);
+      await scheduler.setTaskEnabledAsync(task.taskId, false);
+      const history = new TaskHistory(task.taskId, "check", true);
+      try { expect(history.context(10000)).toContain("old report"); }
+      finally { history.close(); }
+    });
+
+    it("rolls back the reset when the staged edit cannot be published", async () => {
+      const task = await seed("preserved");
+      const file = path.join(tempDir, ".blackdogbot", "timed", task.taskId + ".json");
+      await fs.rename(file, file + ".backup");
+      await fs.mkdir(file);
+      await expect(scheduler.updateTaskAsync(task.taskId, { description: "New" })).rejects.toThrow();
+      expect((await scheduler.getTaskAsync(task.taskId))?.description).toBe(task.description);
+      const history = new TaskHistory(task.taskId, "check", true);
+      try { expect(history.context(10000)).toContain("old report"); }
+      finally { history.close(); }
+    });
+
+    it("discards writes and notifications from a run open during an edit", async () => {
+      const task = await seed("in-flight");
+      const previous = new ScheduledRun(task, "previous", 10000, false);
+      const sender = vi.fn();
+      try {
+        await scheduler.updateTaskAsync(task.taskId, { instructions: "Different instructions" });
+        previous.history.record(1, ["late result"]);
+        previous.finish = alert;
+        await previous.complete(sender);
+        expect(sender).not.toHaveBeenCalled();
+        const check = new TaskHistory(task.taskId, "check", true);
+        try { expect(check.read().runs).toEqual([]); }
+        finally { check.close(); }
+      } finally { previous.history.close(); }
+    });
+  });
 
   //#region interval runtime behavior
 
