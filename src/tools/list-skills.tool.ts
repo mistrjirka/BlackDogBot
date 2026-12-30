@@ -9,7 +9,7 @@ export type IListSkillsResult = z.infer<typeof listSkillsToolOutputSchema>;
 
 export const listSkillsTool = tool({
   description:
-    "List the current eligible skills and their descriptions. Also reports model-visible skills blocked by setup, including retry state and manual steps. Use an exact returned name with load_skill to load instructions.",
+    "Refresh the ready skill catalog and report model-visible skills blocked by setup, including retry state and manual steps. Use this for missing, changed or unavailable entries. For an exact ready name already shown in the prompt catalog, call load_skill directly.",
   inputSchema: listSkillsToolInputSchema,
   execute: async (): Promise<IListSkillsResult> => {
     const loader: SkillLoaderService = SkillLoaderService.getInstance();

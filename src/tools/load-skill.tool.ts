@@ -13,7 +13,7 @@ export type ILoadSkillResult = z.infer<typeof loadSkillToolOutputSchema>;
 
 export const loadSkillTool = tool({
   description:
-    "Load a skill's instructions into the current tool loop using an exact name from list_skills. This does not create or invoke another agent.",
+    "Load a skill's instructions into the current tool loop using an exact ready name from the prompt catalog or list_skills. No preliminary list_skills call is required. This does not create or invoke another agent.",
   inputSchema: loadSkillToolInputSchema,
   execute: async ({
     skillName,

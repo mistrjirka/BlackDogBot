@@ -3,6 +3,7 @@ import type { LanguageModel, Tool, ToolSet } from "ai";
 
 const state = vi.hoisted(() => ({
   workerTools: undefined as ToolSet | undefined,
+  workerInstructions: undefined as string | undefined,
   generateOptions: undefined as
     | { prompt: string; abortSignal?: AbortSignal }
     | undefined,
@@ -11,9 +12,10 @@ const state = vi.hoisted(() => ({
 
 vi.mock("ai", async () => {
   class FakeToolLoopAgent {
-    public constructor(options: { tools: ToolSet }) {
+    public constructor(options: { tools: ToolSet; instructions?: string }) {
       if (state.failWorker) throw new Error("worker tools unavailable");
       state.workerTools = options.tools;
+      state.workerInstructions = options.instructions;
     }
 
     public async generate(options: {
@@ -33,9 +35,28 @@ vi.mock("ai", async () => {
   };
 });
 
+import { SkillLoaderService } from "../../src/services/skill-loader.service.js";
+import type { ISkill } from "../../src/shared/types/index.js";
 import { createDelegateAgentTool } from "../../src/agent/delegate-agent.js";
 
 describe("delegate agent tool", () => {
+  it("includes ready skill descriptions only when the worker inherits load_skill", async () => {
+    const loader = SkillLoaderService.getInstance();
+    const list = vi.spyOn(loader, "getAvailableSkills").mockReturnValue([
+      { name: "test-skill", frontmatter: { description: "Test discovery metadata" } } as ISkill,
+    ]);
+    try {
+      const delegateTool = createDelegateAgentTool({ model: {} as LanguageModel,
+        tools: { load_skill: {} as Tool } });
+      await delegateTool.execute?.({ task: "do the work" }, { toolCallId: "skill", messages: [] });
+      expect(state.workerInstructions).toContain("Ready skill catalog");
+      expect(state.workerInstructions).toContain("Test discovery metadata");
+      const restricted = createDelegateAgentTool({ model: {} as LanguageModel, tools: {} });
+      await restricted.execute?.({ task: "restricted" }, { toolCallId: "restricted", messages: [] });
+      expect(state.workerInstructions).not.toContain("Ready skill catalog");
+    } finally { list.mockRestore(); }
+  });
+
   it("removes recursive delegation and forwards the abort signal", async () => {
     const abortController = new AbortController();
     const delegateTool = createDelegateAgentTool({

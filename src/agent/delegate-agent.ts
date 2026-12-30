@@ -6,6 +6,7 @@ import {
 } from "ai";
 import type { z } from "zod";
 import { BaseAgentBase, type IAgentResult, type OnStepCallback } from "./base-agent.js";
+import { buildSkillCatalogPrompt } from "./skill-catalog.js";
 import { LoggerService } from "../services/logger.service.js";
 import { extractErrorMessage } from "../utils/error.js";
 import { sanitizeSetupError } from "../helpers/skill-state.js";
@@ -70,7 +71,8 @@ class DelegateWorkerAgent extends BaseAgentBase {
     };
     this._buildAgent(
       workerOptions.model,
-      "Complete the delegated task using only the provided tools. Do not delegate further. Report failures instead of inventing results.",
+      ["Complete the delegated task using only the provided tools. Do not delegate further. Report failures instead of inventing results.",
+        buildSkillCatalogPrompt(Object.keys(workerTools))].filter(Boolean).join("\n\n"),
       workerTools,
       { onStepAsync: workerOptions.onStepCallback, getAbortSignal: () => this._abortSignal ?? null },
     );
