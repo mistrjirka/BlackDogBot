@@ -26,7 +26,7 @@ interface IEditInstructionsResult {
 
 const TOOL_NAME: string = "edit_instructions";
 const TOOL_DESCRIPTION: string =
-  "Update ONLY the instructions text of an existing scheduled task. " +
+  "Replace a scheduled task’s instructions. This clears run history. " +
   "You MUST provide the COMPLETE new instructions text in the 'instructions' field (full replacement), plus 'intention' explaining why the change is needed. " +
   "Optionally provide 'tools' to replace the task tool list in the same call when instruction changes require different tools. " +
   "IMPORTANT: 'intention' is metadata only and does NOT change instructions by itself. " +

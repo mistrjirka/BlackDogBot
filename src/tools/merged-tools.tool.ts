@@ -112,7 +112,7 @@ export const scheduleCreateTool = tool({
 });
 
 export const scheduleEditTool = tool({
-  description: "Edit a saved task after get_timed. kind=once edits its date/time; kind=interval edits its recurrence. Use edit_instructions separately for its instructions.",
+  description: "Edit a saved task after get_timed. kind=once edits its date/time; kind=interval edits its recurrence. Changing the description clears run history. Use edit_instructions separately for its instructions.",
   inputSchema: z.object({ ...scheduleCommon, taskId: z.string().min(1) }).omit({ instructions: true }),
   execute: async (input, options) => {
     const { kind, delivery, tools, ...fields } = input;

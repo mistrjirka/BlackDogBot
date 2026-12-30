@@ -49,9 +49,15 @@ interface Run {
 
 /** One private journal per schedule. Never load tool traces for ordinary activation. */
 export class TaskHistory {
+  private static readonly writers = new Set<TaskHistory>();
   private readonly db: Database.Database;
-  private readonly id: number | null;
   private readonly checkpoint: number;
+  private id: number | null;
+  private invalidated = false;
+
+  get wasReset(): boolean {
+    return this.invalidated;
+  }
 
   /** Page actual deliveries even when automatic history has been disabled.
    * Keep private observations, attempted drafts and routing metadata out. */
@@ -99,6 +105,31 @@ export class TaskHistory {
     this.id = dryRun ? null : Number(this.db.prepare(
       "INSERT INTO runs (activation) VALUES (?)"
     ).run(this.activation).lastInsertRowid);
+    if (!dryRun) TaskHistory.writers.add(this);
+  }
+
+  /** Publish the staged edit inside the transaction so a failed rename keeps the history. */
+  static resetForEdit(taskId: string, publish: () => void): void {
+    const history = new TaskHistory(taskId, "", true);
+    try {
+      history.db.transaction(() => {
+        // Keep the import seal so startup cannot restore old alerts from LanceDB.
+        history.db.exec(`
+          DELETE FROM steps;
+          DELETE FROM deliveries;
+          DELETE FROM runs;
+          DELETE FROM imports;
+          INSERT INTO imports (key) VALUES ('legacy-v1');
+        `);
+        publish();
+      })();
+      // An earlier run can still be waiting on a tool or delivery. SQLite may reuse its ID.
+      for (const writer of TaskHistory.writers) {
+        if (writer.db.name !== history.db.name) continue;
+        writer.invalidated = true;
+        writer.id = null;
+      }
+    } finally { history.close(); }
   }
 
   static hasImported(taskId: string): boolean {
@@ -135,6 +166,7 @@ export class TaskHistory {
   }
 
   close(): void {
+    TaskHistory.writers.delete(this);
     this.db.close();
   }
 

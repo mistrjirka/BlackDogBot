@@ -1,5 +1,7 @@
 import { migrateTaskHistory } from "../migrations/task-history.js";
 import fs from "node:fs/promises";
+import { renameSync } from "node:fs";
+import { TaskHistory } from "./task-history.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
@@ -248,11 +250,18 @@ export class SchedulerService {
       ...patch,
       updatedAt: new Date().toISOString(),
     });
-    // Existing timer callbacks retain this object. Validate before mutating it.
+    const resetHistory = task.instructions !== updatedTask.instructions || task.description !== updatedTask.description;
+    if (resetHistory) {
+      updatedTask.messageHistory = [];
+      updatedTask.messageSummary = null;
+      updatedTask.summaryGeneratedAt = null;
+      updatedTask.lastRunAt = null;
+      updatedTask.lastRunStatus = null;
+      updatedTask.lastRunError = null;
+    }
+    await this._saveTaskAsync(updatedTask, resetHistory);
+    // Timer callbacks retain this object. Publish only after the save succeeds.
     const validatedTask: IScheduledTask = Object.assign(task, updatedTask);
-
-    this._tasks.set(taskId, validatedTask);
-    await this._saveTaskAsync(validatedTask);
 
     if (enabledChanged || scheduleChanged) {
       this._unscheduleTask(taskId);
@@ -505,16 +514,25 @@ export class SchedulerService {
     return nextSlotMs;
   }
 
-  private async _saveTaskAsync(task: IScheduledTask): Promise<void> {
+  private async _saveTaskAsync(task: IScheduledTask, resetHistory = false): Promise<void> {
     const filePath: string = getTimedFilePath(task.taskId);
 
     await ensureDirectoryExistsAsync(getTimedDir());
+    const updatedAt = task.updatedAt;
     const temp = filePath + "." + randomUUID() + ".tmp";
     try {
       await fs.writeFile(temp, JSON.stringify(task, null, 2), { mode: 0o600 });
-      await fs.rename(temp, filePath);
-    } finally {
+      if (resetHistory) {
+        TaskHistory.resetForEdit(task.taskId, () => renameSync(temp, filePath));
+      } else if (updatedAt === task.updatedAt) {
+        // A run finishing during an edit must not overwrite the newer task file.
+        renameSync(temp, filePath);
+      } else {
+        await fs.rm(temp, { force: true });
+      }
+    } catch (error) {
       await fs.rm(temp, { force: true });
+      throw error;
     }
   }
 
@@ -629,15 +647,19 @@ export class SchedulerService {
         name: task.name,
       });
 
+      const { instructions, description } = task;
+      const edited = () => task.instructions !== instructions || task.description !== description;
       try {
         if (!this._taskExecutor) throw new Error("Scheduled task executor unavailable");
         await this._taskExecutor(task);
+        if (edited()) return;
 
         task.lastRunAt = new Date().toISOString();
         task.lastRunStatus = "success";
         task.lastRunError = null;
         if (this._tasks.get(task.taskId) === task) await this._saveTaskAsync(task);
       } catch (error: unknown) {
+        if (edited()) return;
         const errorMessage: string =
           extractErrorMessage(error);
 
