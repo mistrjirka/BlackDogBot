@@ -6,12 +6,14 @@ import { generateId } from "../utils/id.js";
 import { generateObjectWithRetryAsync } from "../utils/llm-retry.js";
 import { buildCronToolContextBlockAsync } from "../utils/cron-tool-context.js";
 import { automaticRunTools, deliveryFor } from "../utils/scheduled-policy.js";
+import { unavailableScheduledSkills } from "../utils/scheduled-skills.js";
 import { buildCronTaskVerifierPrompt } from "../utils/cron-task-verifier.js";
 
 export interface ICronInstructionVerificationOptions {
   taskType: "once" | "interval" | "edit";
   instructions: string;
   tools: string[];
+  skills?: string[];
   schedule: Schedule;
   notifyUser: boolean;
   existingTask?: IScheduledTask;
@@ -28,6 +30,7 @@ export interface IBuildTaskRecordOptions {
   description: string;
   instructions: string;
   tools: string[];
+  skills?: string[];
   schedule: Schedule;
   notifyUser: boolean;
   messageDedupEnabled?: boolean;
@@ -36,6 +39,10 @@ export interface IBuildTaskRecordOptions {
 export async function verifyCronInstructionsAsync(
   options: ICronInstructionVerificationOptions,
 ): Promise<ICronInstructionVerificationResult> {
+  if (options.skills !== undefined) {
+    const unavailable = unavailableScheduledSkills(options.skills);
+    if (unavailable.length) return { isClear: false, missingContext: "Unavailable skill(s): " + unavailable.join(", ") + ". Select exact ready names from list_skills." };
+  }
   const runTools = [...new Set([...options.tools, ...automaticRunTools])];
   const toolContextBlock = await buildCronToolContextBlockAsync(runTools);
   const verifierPrompt: string = buildCronTaskVerifierPrompt({
@@ -47,6 +54,7 @@ export async function verifyCronInstructionsAsync(
     existingTask: options.existingTask,
     proposedTools: runTools,
     intention: options.intention,
+    selectedSkills: options.skills ?? options.existingTask?.skills,
     availableSkills: SkillLoaderService.getInstance().getAvailableSkills().map(skill => skill.name).filter(name => name !== "scheduled-tasks"),
   });
   const model = AiProviderService.getInstance().getModel();
@@ -73,6 +81,7 @@ export function buildTaskRecord(options: IBuildTaskRecordOptions): IScheduledTas
     description: options.description,
     instructions: options.instructions,
     tools: options.tools,
+    ...(options.skills !== undefined ? { skills: [...new Set(options.skills)] } : {}),
     schedule: options.schedule,
     notifyUser: options.notifyUser,
     enabled: true,

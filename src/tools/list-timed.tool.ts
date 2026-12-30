@@ -10,6 +10,7 @@ interface IListTimedTaskSummary {
   name: string;
   description: string;
   tools: string[];
+  skills?: string[];
   schedule: {
     type: string;
     expression?: string;
@@ -67,6 +68,7 @@ function _mapTaskToSummary(task: IScheduledTask): IListTimedTaskSummary {
     name: task.name,
     description: task.description,
     tools: task.tools,
+    ...(task.skills?.length ? { skills: task.skills } : {}),
     schedule: scheduleSummary,
     enabled: task.enabled,
     lastRunAt: task.lastRunAt,

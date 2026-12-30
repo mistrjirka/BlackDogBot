@@ -1,3 +1,4 @@
+import { unavailableScheduledSkills } from "../utils/scheduled-skills.js";
 import { filterInvalidTools, getAvailableCronToolNames } from "../utils/cron-tool-validation.js";
 import { SchedulerService } from "../services/scheduler.service.js";
 import { ConfigService } from "../services/config.service.js";
@@ -11,6 +12,7 @@ export interface ICronEditRequest {
   name?: string;
   description?: string;
   tools?: string[];
+  skills?: string[];
   notifyUser?: boolean;
   enabled?: boolean;
   messageDedupEnabled?: boolean;
@@ -45,6 +47,10 @@ export async function executeCronEditAsync(options: ICronEditOptions): Promise<I
         return { success: false, error: `Invalid tool name(s): ${invalidTools.join(", ")}. Valid tools: ${getAvailableCronToolNames().join(", ")}` };
       }
     }
+    if (request.skills !== undefined) {
+      const unavailable = unavailableScheduledSkills(request.skills);
+      if (unavailable.length) return { success: false, error: "Unavailable skill(s): " + unavailable.join(", ") + ". Use list_skills." };
+    }
     const existingTask: IScheduledTask | undefined = await scheduler.getTaskAsync(request.taskId);
     if (!existingTask) return { success: false, error: `Task with ID '${request.taskId}' not found.` };
     if (existingTask.schedule.type !== scheduleType) return { success: false, error: options.wrongTypeMessage };
@@ -52,6 +58,7 @@ export async function executeCronEditAsync(options: ICronEditOptions): Promise<I
     if (request.name !== undefined) patch.name = request.name;
     if (request.description !== undefined) patch.description = request.description;
     if (request.tools !== undefined) patch.tools = request.tools;
+    if (request.skills !== undefined) patch.skills = [...new Set(request.skills)];
     if (request.notifyUser !== undefined) patch.notifyUser = request.notifyUser;
     if (request.enabled !== undefined) patch.enabled = request.enabled;
     if (request.messageDedupEnabled !== undefined) patch.messageDedupEnabled = request.messageDedupEnabled;

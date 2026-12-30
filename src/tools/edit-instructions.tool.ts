@@ -42,11 +42,13 @@ const executeEditInstructions = async (
     instructions,
     intention,
     tools,
+    skills,
   }: {
     taskId: string;
     instructions: string;
     intention: string;
     tools?: string[];
+    skills?: string[];
   },
   _context: ToolExecuteContext,
 ): Promise<IEditInstructionsResult> => {
@@ -118,6 +120,7 @@ const executeEditInstructions = async (
     const verificationResult = await verifyCronInstructionsAsync({
       instructions: normalizedInstructions,
       tools: toolsToVerify,
+      skills,
       taskType: "edit",
       schedule: existingTask.schedule,
       notifyUser: existingTask.notifyUser,
@@ -141,12 +144,13 @@ const executeEditInstructions = async (
       return { success: false, error: errorMsg };
     }
 
-    const updatePatch: { instructions: string; tools?: string[] } = {
+    const updatePatch: { instructions: string; tools?: string[]; skills?: string[] } = {
       instructions: normalizedInstructions,
     };
     if (tools !== undefined) {
       updatePatch.tools = toolsToVerify;
     }
+    if (skills !== undefined) updatePatch.skills = [...new Set(skills)];
 
     const updatedTask: IScheduledTask | undefined = await scheduler.updateTaskAsync(taskId, updatePatch);
 

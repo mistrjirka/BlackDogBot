@@ -15,6 +15,22 @@ For a public X list URL of the form `https://x.com/i/lists/LIST_ID`, try its pub
 
 When available, call `fetch_rss` with that URL, `maxItems: 150`, and `mode: "latest"`. Do not use "unseen" for change alerts: it marks the feed items seen before their relevance or delivery is decided. Check the returned title, link, item count, dates and feed age. The full items array may be stored in a variable. Use `run_code` or `inspect_variable` to read it, including entries outside the preview. Examine `pubDate`, `dc_creator`, `contentMarkdown` and `link`. The ID is the numeric segment after /status/. For a mirror link to an actual public post, construct its original X link with the observed handle and ID (for example `https://x.com/HANDLE/status/POST_ID`), and read the original embed for significant candidates. Identify the mirror as the source if the embed fails.
 
+For a large RSS batch, use the actual saved items array name from fetch_rss. For example, this extracts the review fields without HTML and reports the time coverage:
+
+```js
+const posts = fetch_rss_1.map(item => ({
+  id: String(item.link ?? "").match(/\/status\/(\d+)/)?.[1],
+  link: item.link, date: item.pubDate, author: item.dc_creator,
+  text: item.contentMarkdown ?? item.description ?? ""
+}));
+const times = posts.map(p => Date.parse(p.date)).filter(Number.isFinite);
+print({ count: posts.length, oldest: times.length ? new Date(Math.min(...times)).toISOString() : null,
+  newest: times.length ? new Date(Math.max(...times)).toISOString() : null });
+return posts;
+```
+
+Read the saved returned posts in batches, compare dates and IDs with the last completed boundary, and inspect significant candidates. A restricted preview alone is not a complete scan.
+
 If the feed is unavailable, inspect the list URL or public embed at `https://publish.x.com/oembed?url=ENCODED_LIST_URL&omit_script=1`. The latter may return just its title and widget link. A login page or empty widget does not mean there are no new posts. The official list feed and membership APIs require authorization. FxEmbed has no documented list feed.
 
 If the user provides the list's member handles, or a public source really shows them, check the individual account timelines above. Preserve the observed membership source and distinguish partial membership from a complete roster. Do not treat the list owner or an unrelated account as a member without evidence. If the list cannot be read, use any topic search or known-account fallback allowed by the task, record the missing list coverage, and ask for an exported member roster if exact coverage matters.

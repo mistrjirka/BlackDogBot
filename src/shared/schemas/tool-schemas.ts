@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { scheduledSkillNamesSchema } from "./cron.schemas.js";
 import { skillStateInfoSchema } from "./skill.schemas.js";
 import { MAX_DELEGATE_AGENT_OUTPUT_LENGTH } from "../constants.js";
 
@@ -379,6 +380,7 @@ export const addOnceToolInputSchema = z
       .min(1)
       .trim()
       .describe("Detailed task instructions for the agent (required)"),
+    skills: scheduledSkillNamesSchema,
     tools: z.string()
       .min(1)
       .array()
@@ -410,6 +412,7 @@ export const addIntervalToolInputSchema = z.object({
     .min(1)
     .trim()
     .describe("Detailed task instructions for the agent (required)"),
+  skills: scheduledSkillNamesSchema,
   tools: z.string()
     .min(1)
     .array()
@@ -475,6 +478,7 @@ export const editOnceToolInputSchema = z
     description: z.string()
       .optional()
       .describe("Updated description"),
+    skills: scheduledSkillNamesSchema,
     tools: z.string()
       .min(1)
       .array()
@@ -515,6 +519,7 @@ export const editIntervalToolInputSchema = z.object({
   description: z.string()
     .optional()
     .describe("Updated description"),
+  skills: scheduledSkillNamesSchema,
   tools: z.string()
     .min(1)
     .array()
@@ -586,6 +591,7 @@ export const editInstructionsToolInputSchema = z.object({
   intention: z.string()
     .min(1)
     .describe("Why this instruction update is needed. Metadata only; does not modify instructions by itself."),
+  skills: scheduledSkillNamesSchema,
   tools: z.string()
     .min(1)
     .array()
@@ -668,7 +674,7 @@ export const fetchRssToolInputSchema = z.object({
     .describe("Maximum number of items to return"),
   mode: z.enum(["latest", "unseen"])
     .default("latest")
-    .describe("'latest' returns the most recent items; 'unseen' returns only items not seen before (state persisted per URL)"),
+    .describe("'latest' (recommended for monitoring) returns recent items without changing seen state. 'unseen' consumes new IDs globally per URL, even before review or delivery."),
 });
 
 export const EDITABLE_PROMPT_NAMES: readonly string[] = [

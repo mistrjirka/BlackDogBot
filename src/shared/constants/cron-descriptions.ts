@@ -93,13 +93,13 @@ export const CRON_TOOL_DESCRIPTIONS: Record<string, string> = {
 
   list_timed:
     "List all scheduled tasks managed by the scheduler. " +
-    "Returns task summaries with: taskId (unique identifier), name, description, tools (array of tool name strings used by this task), schedule (cron expression or interval), enabled (boolean — true means task runs on its schedule, false means it is paused and will not run), lastRunAt (ISO timestamp or null), lastRunStatus (string: 'success', 'failure', or null for never-run), and messageDedupEnabled (boolean). " +
+    "Returns task summaries with: taskId (unique identifier), name, description, tools (array of tool name strings used by this task), skills (optional preloaded skill names), schedule (cron expression or interval), enabled (boolean — true means task runs on its schedule, false means it is paused and will not run), lastRunAt (ISO timestamp or null), lastRunStatus (string: 'success', 'failure', or null for never-run), and messageDedupEnabled (boolean). " +
     "enabledOnly filter: when true, returns only tasks where enabled=true; when false, returns all tasks regardless of enabled state. " +
     "Args: enabledOnly (boolean, default false).",
 
   fetch_rss:
-    "Fetch and parse an RSS/Atom feed. Use mode='unseen' to only get items not seen since the last fetch (state persisted per URL for 'unseen' mode tracking). " +
-    "State is scoped to the URL and persists across runs; it is maintained in stable storage and survives process restarts. " +
+    "Fetch and parse an RSS/Atom feed. Prefer mode='latest' for monitoring: it returns recent items without changing seen state. " +
+    "Mode='unseen' marks all fetched IDs seen immediately, including items outside maxItems. State is shared per URL across runs. " +
     "Args: url (string, required); maxItems (number, default 20); mode ('latest' | 'unseen', default 'latest').",
 
   searxng:

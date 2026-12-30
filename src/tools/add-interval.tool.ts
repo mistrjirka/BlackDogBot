@@ -62,6 +62,7 @@ export const addIntervalTool = tool({
     description,
     instructions,
     tools,
+    skills,
     every,
     offsetFromDayStart,
     timezone,
@@ -72,6 +73,7 @@ export const addIntervalTool = tool({
     description: string;
     instructions: string;
     tools: string[];
+    skills?: string[];
     every: { hours: number; minutes: number };
     offsetFromDayStart: { hours: number; minutes: number };
     timezone?: string;
@@ -106,6 +108,7 @@ export const addIntervalTool = tool({
       const verificationResult = await verifyCronInstructionsAsync({
         instructions,
         tools,
+        skills,
         taskType: "interval",
         schedule: builtSchedule,
         notifyUser,
@@ -122,6 +125,7 @@ export const addIntervalTool = tool({
         description,
         instructions,
         tools,
+        skills,
         schedule: builtSchedule,
         notifyUser,
         messageDedupEnabled,

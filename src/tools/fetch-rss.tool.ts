@@ -91,7 +91,7 @@ function transformItem(item: Record<string, unknown>): Record<string, unknown> {
 
 export const fetchRssTool = tool({
   description:
-    "Fetch and parse an RSS or Atom feed. Returns feed metadata and items. Use mode='unseen' to only get new items since the last fetch (state is persisted per URL).",
+    "Fetch and parse an RSS or Atom feed. Use mode='latest' for repeatable research and change monitoring: it returns recent items without marking them seen. Use mode='unseen' only when requested: it marks all fetched IDs seen immediately, even items excluded by maxItems or not yet reviewed.",
   inputSchema: fetchRssToolInputSchema,
   execute: async ({ url, maxItems, mode }: { url: string; maxItems: number; mode: string }): Promise<IFetchRssResult> => {
     try {

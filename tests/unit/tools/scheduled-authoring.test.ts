@@ -52,7 +52,7 @@ describe("scheduled task authoring", () => {
   it("stores daily clock time as one run per day with notification permission", async () => {
     const input = scheduleCreateTool.inputSchema.parse({
       kind: "daily", name: "Deals", description: "Tickets", instructions: "Alert on new fares",
-      hour: 9, minute: 0, timezone: "Europe/Prague", delivery: "on_match", tools: ["fetch_rss", "run_code"],
+      hour: 9, minute: 0, timezone: "Europe/Prague", delivery: "on_match", tools: ["fetch_rss", "run_code"], skills: ["news-digest"],
       requireAnyResultFrom: ["mcp.searxng.web_url_read", "run_cmd"],
     });
     expect(input).not.toHaveProperty("requireAnyResultFrom");
@@ -66,6 +66,8 @@ describe("scheduled task authoring", () => {
       expect(task.schedule).toEqual({ type: "interval", every: { hours: 24, minutes: 0 },
         offsetFromDayStart: { hours: 9, minutes: 0 }, timezone: "Europe/Prague" });
       expect(task.tools).toEqual(["fetch_rss", "finish_task"]);
+      expect(task.skills).toEqual(["news-digest"]);
+      expect(verify.mock.lastCall![0].prompt).toContain("Skills preloaded each run: news-digest");
       expect(deliveryFor(task)).toBe("on_match");
       expect(scheduleCreateTool.inputSchema.safeParse({ ...input, timezone: "Bad/Zone" }).success).toBe(false);
     } finally { save.mockRestore(); list.mockRestore(); }
@@ -97,7 +99,7 @@ describe("scheduled task authoring", () => {
     const update = vi.spyOn(scheduler, "updateTaskAsync").mockResolvedValue(undefined);
     try {
       const input = scheduleEditTool.inputSchema.parse({
-        kind: "once", taskId: "test", tools: ["fetch_rss"], timezone: "UTC",
+        kind: "once", taskId: "test", tools: ["fetch_rss"], skills: [], timezone: "UTC",
         requireAnyResultFrom: ["mcp.searxng.web_url_read", "run_cmd"],
       });
       expect(input).not.toHaveProperty("requireAnyResultFrom");
@@ -105,10 +107,20 @@ describe("scheduled task authoring", () => {
         role: "assistant", content: [{ type: "tool-call", toolCallId: "read", toolName: "get_timed", input: { taskId: "test" } }],
       }] });
       expect(update).toHaveBeenCalledWith("test", expect.objectContaining({
-        notifyUser: false, tools: ["fetch_rss", "finish_task"],
+        notifyUser: false, tools: ["fetch_rss", "finish_task"], skills: [],
         schedule: expect.objectContaining({ timezone: "UTC", runAt: "2090-01-04T10:00:00.000Z" }),
       }));
     } finally { get.mockRestore(); update.mockRestore(); }
+  });
+
+  it("rejects unknown ready skill names before verification", async () => {
+    const result = await verifyCronInstructionsAsync({
+      taskType: "interval", tools: ["fetch_rss"], skills: ["typo"], instructions: "Read news",
+      notifyUser: false, schedule: { type: "interval", every: { hours: 1, minutes: 0 },
+        offsetFromDayStart: { hours: 0, minutes: 0 }, timezone: "UTC" },
+    });
+    expect(result.isClear).toBe(false);
+    expect(result.missingContext).toContain("Unavailable skill(s): typo");
   });
 
   it("points both chat operations at the same guide after description compaction", () => {

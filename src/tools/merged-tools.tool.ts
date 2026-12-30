@@ -1,5 +1,6 @@
 import { tool, type Tool, type ToolExecutionOptions } from "ai";
 import { z } from "zod";
+import { scheduledSkillNamesSchema } from "../shared/schemas/cron.schemas.js";
 import { resolveTimezone } from "../utils/time.js";
 import { deliveryFor, deliverySchema, deliverySettings } from "../utils/scheduled-policy.js";
 import { SchedulerService } from "../services/scheduler.service.js";
@@ -47,6 +48,7 @@ const scheduleCommon = {
   description: z.string().min(1).optional(),
   instructions: z.string().min(1).optional(),
   tools: z.array(z.string().min(1)).min(1).optional(),
+  skills: scheduledSkillNamesSchema,
   year: z.number().int().optional(),
   month: z.number().int().optional(),
   day: z.number().int().optional(),

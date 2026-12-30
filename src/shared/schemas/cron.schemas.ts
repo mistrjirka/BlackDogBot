@@ -89,6 +89,9 @@ export const cronMessageHistorySchema = z.object({
     .datetime(),
 });
 
+export const scheduledSkillNamesSchema = z.array(z.string().trim().min(1).max(128)).max(8)
+  .optional().describe("Exact ready skill names to load before each run. Omit to keep existing choices on edit; [] clears them.");
+
 export const scheduledTaskSchema = z.object({
   taskId: z.string()
     .min(1),
@@ -105,6 +108,7 @@ export const scheduledTaskSchema = z.object({
     .array()
     .min(1)
     .describe("Tool names available to the task agent"),
+  skills: scheduledSkillNamesSchema,
   schedule: scheduleSchema,
   notifyUser: z.boolean()
     .describe("Whether to send a Telegram notification when this task completes"),

@@ -64,6 +64,7 @@ export const addOnceTool = tool({
     description,
     instructions,
     tools,
+    skills,
     year,
     month,
     day,
@@ -77,6 +78,7 @@ export const addOnceTool = tool({
     description: string;
     instructions: string;
     tools: string[];
+    skills?: string[];
     year: number;
     month: number;
     day: number;
@@ -108,6 +110,7 @@ export const addOnceTool = tool({
       const verificationResult = await verifyCronInstructionsAsync({
         instructions,
         tools,
+        skills,
         taskType: "once",
         schedule: builtSchedule,
         notifyUser,
@@ -124,6 +127,7 @@ export const addOnceTool = tool({
         description,
         instructions,
         tools,
+        skills,
         schedule: builtSchedule,
         notifyUser,
         messageDedupEnabled,

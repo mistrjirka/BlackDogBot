@@ -778,6 +778,34 @@ describe("Scheduled task chat", () => {
     expect(JSON.stringify(model.doGenerateCalls[3].prompt)).toContain("nitter.mizuki.st");
   });
 
+  it("preloads selected skills into the first user request without an extra model call or work permissions", async () => {
+    vi.stubEnv("HOME", dir);
+    await SkillLoaderService.getInstance().loadAllSkillsAsync();
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [{ type: "tool-call", toolCallId: "finish-selected", toolName: "finish_task", input: JSON.stringify(silent) }],
+        finishReason: { unified: "tool-calls", raw: "tool_calls" },
+        usage: { inputTokens: { total: 250 }, outputTokens: { total: 20 } }, warnings: [],
+      }),
+    });
+    await configure(model);
+    const selected = { ...task, skills: ["x-research", "missing-skill"] };
+    expect((await CronAgent.getInstance().executeTaskAsync(selected, vi.fn())).text).toBe("stable");
+    expect(model.doGenerateCalls).toHaveLength(1);
+    const first = model.doGenerateCalls[0];
+    const user = JSON.stringify(first.prompt.filter(message => message.role === "user"));
+    const system = JSON.stringify(first.prompt.filter(message => message.role === "system"));
+    expect(user).toContain("Selected skills for this run");
+    expect(user).toContain("nitter.mizuki.st");
+    expect(user).toContain("Do not use");
+    expect(user).toContain("missing-skill");
+    expect(user).toContain("Skill unavailable");
+    expect(system).not.toContain("nitter.mizuki.st");
+    expect(first.tools?.map(t => t.name)).not.toContain("fetch_rss");
+    expect(first.tools?.map(t => t.name)).not.toContain("run_cmd");
+    expect(first.tools?.map(t => t.name)).not.toContain("write_file");
+  });
+
   it("runs the real SDK loop, retains silent turns, uses normal mid-run compaction and stops at finish", async () => {
     let calls = 0;
     const compact = vi.spyOn(checkpoint, "compactWithCheckpointAsync").mockImplementation(async (opts) => ({

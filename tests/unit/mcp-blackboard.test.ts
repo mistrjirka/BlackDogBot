@@ -265,7 +265,7 @@ it("runs the bundled X timeline example on a captured JSON page", async () => {
   const stub = JSON.parse(visible.value[0].text!);
   expect(store.get(stub.variable)).toBe(raw);
   const skill = readFileSync("skills/x-research/SKILL.md", "utf8");
-  const code = skill.match(/```js\n([\s\S]*?)\n```/)![1]
+  const code = [...skill.matchAll(/```js\n([\s\S]*?)\n```/g)].find(match => match[1].includes("mcp_searxng_web_url_read_1"))![1]
     .replace("mcp_searxng_web_url_read_1", stub.variable);
   const result = await createRunCodeTool(() => store).execute!(
     { code }, { toolCallId: "x-timeline", messages: [] },
@@ -276,4 +276,28 @@ it("runs the bundled X timeline example on a captured JSON page", async () => {
     id: p.id, url: p.url, author: p.author.screen_name, date: p.created_at, text: p.text,
   })));
   expect("display" in result && result.display).toContain(cursor);
+});
+
+it("runs the bundled X list example over a full captured RSS batch", async () => {
+  const store = new VariableStore();
+  const items = Array.from({ length: 99 }, (_, i) => ({
+    link: "https://nitter.example/Example/status/" + (100 + i),
+    pubDate: new Date(Date.UTC(2026, 0, 1, 10, i)).toUTCString(),
+    dc_creator: "Example",
+    contentMarkdown: "Public test post " + i + " text".repeat(90),
+  }));
+  const stub = store.maybeCapture("fetch_rss", { items, totalItems: items.length, mode: "latest" }, true) as { variable: string };
+  const skill = readFileSync("skills/x-research/SKILL.md", "utf8");
+  const code = [...skill.matchAll(/```js\n([\s\S]*?)\n```/g)].find(match => match[1].includes("fetch_rss_1"))![1]
+    .replace("fetch_rss_1", stub.variable);
+  const result = await createRunCodeTool(() => store).execute!(
+    { code }, { toolCallId: "x-list", messages: [] },
+  );
+  expect(result).toMatchObject({ ok: true, count: items.length, type: "array" });
+  if (!("variable" in result)) throw new Error("Missing saved posts");
+  expect(store.get(result.variable as string)).toEqual(items.map((item, i) => ({
+    id: String(100 + i), link: item.link, date: item.pubDate, author: item.dc_creator, text: item.contentMarkdown,
+  })));
+  expect("display" in result && result.display).toContain("2026-01-01T10:00:00.000Z");
+  expect("display" in result && result.display).toContain("2026-01-01T11:38:00.000Z");
 });

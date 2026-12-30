@@ -72,6 +72,7 @@ export function formatScheduledTask(task: IScheduledTask, timezone?: string): st
   lines.push(`Description: ${task.description}`);
   lines.push(`Schedule: ${formatSchedule(task.schedule, timezone)}`);
   lines.push(`Tools: [${task.tools.join(", ")}]`);
+  if (task.skills?.length) lines.push(`Preloaded skills: [${task.skills.join(", ")}]`);
   lines.push(`Enabled: ${task.enabled}`);
   lines.push(`Delivery: ${deliveryFor(task)}`);
   lines.push(`Message Dedup Enabled: ${task.messageDedupEnabled}`);

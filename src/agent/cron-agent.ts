@@ -35,6 +35,7 @@ import { buildPerTableToolsAsync, buildUpdateTableToolsAsync } from "../utils/pe
 import { redactSensitiveData } from "../utils/log-redaction.js";
 import { attachDelegateAgentTool } from "./delegate-agent.js";
 import { resolveLegacyCronToolName, getMissingCronTools } from "../utils/cron-tool-validation.js";
+import { loadScheduledSkillContext } from "../utils/scheduled-skills.js";
 import { scheduledSkillTools } from "../utils/scheduled-policy.js";
 
 
@@ -211,7 +212,11 @@ export class CronAgent extends BaseAgentBase {
     );
     build(tools);
 
-    let currentInstruction = await run.buildInstruction(config.scheduler?.historyTokenizerPort);
+    const skillContext = await loadScheduledSkillContext(task.skills);
+    if (task.skills?.length) this._logger.info("Scheduled skills loaded", {
+      taskId: task.taskId, loaded: skillContext.loaded, unavailable: skillContext.unavailable,
+    });
+    let currentInstruction = await run.buildInstruction(config.scheduler?.historyTokenizerPort) + skillContext.text;
 
     // Shared store across the rebuild-restart loop: re-entering processMessageAsync
     // per restart would otherwise lose pre-restart variables (the dominant

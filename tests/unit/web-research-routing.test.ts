@@ -134,8 +134,8 @@ it("exposes the public X timeline fallback to existing web readers without grant
   const route = buildScheduledToolGuidance([reader]);
   expect(route).toContain("https://api.fxtwitter.com/2/profile/HANDLE/statuses?count=5");
   expect(route).toContain("incomplete coverage");
-  expect(route).not.toContain("load x-research");
-  expect(buildScheduledToolGuidance([reader, "list_skills", "load_skill"])).toContain("load x-research");
+  expect(route).not.toContain("follow x-research");
+  expect(buildScheduledToolGuidance([reader, "list_skills", "load_skill"])).toContain("follow x-research");
   expect(buildScheduledToolGuidance(["mcp.searxng.searxng_web_search"])).not.toContain("api.fxtwitter.com");
 });
 

@@ -30,7 +30,7 @@ export function buildWebResearchRoutingInstruction(toolNames: readonly string[])
 
   if (available.has("mcp.searxng.web_url_read")) {
     const loadX = available.has("list_skills") && available.has("load_skill")
-      ? " For X research, load x-research if available." : "";
+      ? " For X research, follow x-research if already supplied or load it if available." : "";
     instructions.push("For public X posts open the direct status URL (oEmbed)." + loadX +
       " For known public account timelines try https://api.fxtwitter.com/2/profile/HANDLE/statuses?count=5 with the web reader; use the actual handle. This third-party API may fail. A list widget alone supplies no posts. If list membership is unknown, record incomplete coverage.");
   }
@@ -66,11 +66,11 @@ export function buildWebResearchRoutingInstruction(toolNames: readonly string[])
 export function buildScheduledToolGuidance(toolNames: readonly string[]): string {
   const advice: string[] = [];
   if (toolNames.includes("list_skills") && toolNames.includes("load_skill")) {
-    advice.push("When specialized instructions may help, call `list_skills`, then call `load_skill` with an exact returned name.");
+    advice.push("Follow skills already loaded for the run. For additional specialized instructions call `list_skills`, then call `load_skill` with an exact returned name.");
     if (toolNames.includes("get_skill_file")) advice.push("Use `get_skill_file` for referenced resources.");
   }
   if (toolNames.includes("fetch_rss")) {
-    advice.push("For a requested public X list, try fetch_rss with https://nitter.mizuki.st/i/lists/LIST_ID/rss (replace LIST_ID with the actual ID), mode=latest, maxItems=150. Check returned posts and freshness. A failed or stale feed is incomplete coverage.");
+    advice.push("For a requested public X list, try fetch_rss with https://nitter.mizuki.st/i/lists/LIST_ID/rss (replace LIST_ID with the actual ID), mode=latest, maxItems=150. Do not use unseen for change alerts. It marks items seen before their relevance or delivery is decided. Check returned posts and freshness. A failed or stale feed is incomplete coverage.");
   }
   const tables = toolNames.filter(name => /^(?:create_table|read_from_database|get_table_schema|delete_from_database|(?:write|update)_table_.+)$/.test(name));
   if (tables.length) {
