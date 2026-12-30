@@ -62,7 +62,7 @@ export class TaskHistory {
     ).all(Math.min(before ?? end, end), runId ?? null, runId ?? null);
     return {
       delivered: rows.slice(0, 5).map(row => ({
-        runId: row.id, message: runId === undefined ? shortenForDisplay(parseFinish(row.finish).message, 2000) : parseFinish(row.finish).message,
+        runId: row.id, message: parseFinish(row.finish).message,
       })),
       nextBefore: rows.length > 5 ? rows[4].id : null,
     };
@@ -185,8 +185,8 @@ export class TaskHistory {
     })();
   }
 
-  // Keep the checkpoint and the delivery ledger separate. Old Markdown is
-  // retrievable evidence, not part of the prompt that generates the next alert.
+  // Keep private observations separate from what was actually sent. Both
+  // share one budget in the current request, never replayed as assistant turns.
   private changeContext(budget: number, lastSuccess: string | null): string {
     type Complete = Run & { finish: string };
     const previous = this.db.prepare<[number], Complete>(
@@ -198,9 +198,8 @@ export class TaskHistory {
     const pending = this.db.prepare<[], Pick<Run, "id" | "delivery">>(
       "SELECT id, delivery FROM runs WHERE delivery IN ('queued','partial','pending') AND finish IS NOT NULL ORDER BY id DESC LIMIT 5"
     ).all();
-    const latest = this.db.prepare(
-      "SELECT id FROM runs WHERE delivery = 'dispatched' AND finish IS NOT NULL ORDER BY id DESC LIMIT 1"
-    ).pluck().get();
+    let page = this.deliveries();
+    const latest = page.delivered[0]?.runId;
     const records: Record<string, unknown> = {};
     const render = () => "<monitor_history>\n" + JSON.stringify(records).replace(/</g, "\\u003c") + "\n</monitor_history>\n\n";
     const fits = () => countTokens([{ role: "user", content: render() }]) <= budget;
@@ -229,6 +228,22 @@ export class TaskHistory {
         if (key in records) break;
         limit = Math.floor(limit / 2);
       }
+    }
+
+    // Read the same whole messages as the tool. A page is an I/O batch,
+    // not a limit on the number of reports visible to the model.
+    const delivered: typeof page.delivered = [];
+    while (page.delivered.length) {
+      delivered.push(...page.delivered);
+      records.delivered = delivered;
+      if (!fits()) {
+        do { delivered.pop(); } while (delivered.length && !fits());
+        if (!delivered.length) delete records.delivered;
+        else add("nextBefore", delivered[delivered.length - 1].runId);
+        break;
+      }
+      if (page.nextBefore === null) break;
+      page = this.deliveries(page.nextBefore);
     }
     return Object.keys(records).length ? render() : "";
   }

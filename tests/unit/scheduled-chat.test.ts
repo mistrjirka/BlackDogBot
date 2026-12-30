@@ -21,6 +21,7 @@ import { AiProviderService } from "../../src/services/ai-provider.service.js";
 import { McpService } from "../../src/services/mcp.service.js";
 import { PromptService } from "../../src/services/prompt.service.js";
 import { executeCronTaskAsync } from "../../src/executors/cron-task-executor.js";
+import { wrapToolSetWithVariables } from "../../src/utils/variable-store.js";
 import { countTokens } from "../../src/utils/token-tracker.js";
 import type { IScheduledTask } from "../../src/shared/types/index.js";
 import * as checkpoint from "../../src/utils/checkpoint-compaction.js";
@@ -283,13 +284,56 @@ describe("Scheduled task chat", () => {
       expect(job.instruction).toBe("activation");
       const page = job.history.deliveries();
       expect(page.delivered.map(entry => entry.runId)).toEqual([8, 6, 5, 4, 3]);
-      expect(page.delivered[0].message).toContain("chars omitted");
+      expect(page.delivered[0].message).toBe(long);
       expect(job.history.deliveries(page.nextBefore ?? undefined).delivered.map(entry => entry.runId)).toEqual([2, 1]);
       const get = job.tools().get_run_history.execute!;
       const opts = { toolCallId: "page", messages: [] };
       expect(await get({ deliveredOnly: true, runId: 7 }, opts)).toEqual({ delivered: [], nextBefore: null });
       expect(await get({ deliveredOnly: true, runId: 8 }, opts)).toEqual({ delivered: [{ runId: 8, message: long }], nextBefore: null });
     } finally { job.history.close(); }
+  });
+
+  it("preserves links beyond character 2000 in both automatic history and captured tool pages", async () => {
+    const message = "A previous report. ".repeat(120) + "[Last item](https://example.org/final)";
+    for (const text of [message, message + " #2"]) {
+      const row = new TaskHistory(task.taskId, "check", false);
+      try { row.finish({ ...alert, message: text }, "dispatched"); } finally { row.close(); }
+    }
+    const job = new ScheduledRun(task, "activation", 10_000, true);
+    try {
+      expect(job.instruction.split("https://example.org/final")).toHaveLength(3);
+      const tools = wrapToolSetWithVariables(job.tools(), () => job.variables);
+      const result = await tools.get_run_history.execute!({ deliveredOnly: true }, { toolCallId: "page", messages: [] });
+      expect(result).toMatchObject({ savedToVariable: "get_run_history_1" });
+      expect(job.variables.get("get_run_history_1")).toEqual([
+        { runId: 2, message: message + " #2" }, { runId: 1, message },
+      ]);
+    } finally { job.history.close(); }
+  });
+
+  it("fills one budget across pages and drops whole old alerts, never part of a report", () => {
+    const alerts = Array.from({ length: 8 }, (_, i) => "story-" + i + " news".repeat(75) + " end-" + i);
+    for (const message of alerts) {
+      const row = new TaskHistory(task.taskId, "check", false);
+      try { row.finish({ ...alert, message }, "dispatched"); } finally { row.close(); }
+    }
+    const h = new TaskHistory(task.taskId, "next", true);
+    try {
+      const tokens = (content: string) => countTokens([{ role: "user", content }]);
+      const all = h.context(10_000, true);
+      for (const message of alerts) expect(all).toContain(message);
+      const budget = tokens(all) - 1;
+      const recent = h.context(budget, true);
+      expect(tokens(recent)).toBeLessThanOrEqual(budget);
+      expect(recent).not.toContain("story-0");
+      for (const message of alerts.slice(1)) expect(recent).toContain(message);
+      expect(recent).toContain('"nextBefore":2');
+      const tiny = h.context(110, true);
+      expect(tiny).not.toContain("story-");
+      expect(tiny).toContain('"lastDeliveredRun":8');
+      expect(tokens(tiny)).toBeLessThanOrEqual(110);
+      expect(h.deliveries(undefined, 8).delivered[0].message).toBe(alerts[7]);
+    } finally { h.close(); }
   });
 
   it("keeps a genuine new decision even when it says unchanged or repeats a long URL", async () => {
@@ -501,7 +545,7 @@ describe("Scheduled task chat", () => {
     try {
       expect(h.activation).toContain("after completed run #4");
       const context = h.context(10000, true);
-      expect(context).not.toContain("Sent: changed");
+      expect(context).toContain('"message":"changed"');
       expect(h.deliveries().delivered).toEqual([{ runId: 1, message: "changed" }]);
       expect(context).toContain("latest complete checkpoint");
       expect(context).toContain("latest gap");
@@ -564,7 +608,7 @@ describe("Scheduled task chat", () => {
     } finally { outbox.close(); }
   });
 
-  it("retrieves dispatched messages on demand without replaying them in the starting prompt", () => {
+  it("shows complete deliveries newest first in the starting prompt without replaying old private notes", () => {
     const h = new TaskHistory(task.taskId, "first", false);
     h.finish({ ...alert, summary: "unrelated recap" }, "dispatched");
     h.close();
@@ -573,8 +617,9 @@ describe("Scheduled task chat", () => {
     later.close();
     const run = new ScheduledRun(task, "third", 5000, true);
     try {
-      expect(run.instruction).not.toContain("Sent: changed");
-      expect(run.instruction).not.toContain("next event");
+      expect(run.instruction).toContain('"message":"changed"');
+      expect(run.instruction).toContain("next event");
+      expect(run.instruction.indexOf("next event")).toBeLessThan(run.instruction.indexOf("changed"));
       expect(run.history.deliveries().delivered).toEqual([{runId: 2, message: "next event"}, {runId: 1, message: "changed"}]);
       expect(run.instruction).toContain("current coverage");
       expect(run.instruction).not.toContain("unrelated recap");
