@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.2
+
+- Change watchers now start with the latest private checkpoint and complete sent reports, newest first. They share the default 10,000-token history budget. Older reports drop out whole and remain available through `get_run_history`.
+- Remove the 2,000-character cutoff from delivered reports in `get_run_history`. Large results keep the full text in a variable for `inspect_variable` or `run_code`.
+- Set `scheduler.historyTokenizerPort` to an optional local llama.cpp port to check the history budget with the model's tokenizer. If that service is unavailable, the scheduler uses the UTF-8 byte count for that run. Without this setting it uses the built-in estimate.
+
 ## v0.5.1
 
 - Separate the last private checkpoint from confirmed deliveries. Change watchers can look up sent alerts without loading old Telegram messages into the starting prompt.
