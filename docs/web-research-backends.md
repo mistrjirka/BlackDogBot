@@ -57,3 +57,26 @@ scope mismatches; quotation matching does **not** prove semantic entailment.
 The research skill instead emphasizes updating hypotheses when evidence conflicts,
 distinguishing nearby capabilities/versions, and accepting negative or uncertain
 answers when the evidence warrants them.
+
+## Public X research
+
+The bundled [x-research skill](../skills/x-research/SKILL.md) uses the existing
+web reader. A direct X post can be read through the official oEmbed endpoint.
+For public account timelines, it can also request FxEmbed's documented JSON
+API, inspect complete stored results and paginate by the returned cursor.
+This external service receives the requested public handle or post ID. It
+requires no X login or bot API key, but some accounts or requests return
+errors. Fall back to indexed post searches and report incomplete coverage.
+
+On December 30, 2026, the hub retrieved a public post and a NASA timeline
+containing 14 posts through FxEmbed. Later calls returned HTTP 404 or 500,
+including a repeat NASA call. FxEmbed search returned HTTP 503. X returned
+only list metadata from oEmbed, and a fresh browser found zero post links
+in the list widget and list page. The public Nitter RSS endpoint
+`https://nitter.mizuki.st/i/lists/LIST_ID/rss` returned a real list feed with
+99 entries including recent posts. BlackDogBot's existing `fetch_rss`
+tool parsed and saved all 99 descriptions and post links. Other tested
+instances were unavailable or returned a challenge page. Availability and
+coverage are not guaranteed. If the list feed is unavailable, use a supplied
+member roster or report the gap. See the skill for handling freshness,
+pagination and gaps.

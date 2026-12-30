@@ -11,7 +11,7 @@ import { LoggerService } from "../../../src/services/logger.service.js";
 import type { ISkill } from "../../../src/shared/types/index.js";
 
 
-const bundled = ["coding-workflow", "container-maintenance", "mcp-management", "news-digest", "safe-self-development", "scheduled-tasks", "web-research"];
+const bundled = ["coding-workflow", "container-maintenance", "mcp-management", "news-digest", "safe-self-development", "scheduled-tasks", "web-research", "x-research"];
 
 let tempDir: string;
 let originalHome: string;
@@ -453,6 +453,19 @@ describe("SkillLoaderService", () => {
     const news = await service.loadSkillInstructionsAsync("news-digest");
     expect(news).toContain("finish_task");
     expect(news).not.toMatch(/send_message|write_table_news_items/);
+  });
+
+  it("loads the public X reader as a bundled skill without dependencies", async () => {
+    const service = SkillLoaderService.getInstance();
+    await service.loadAllSkillsAsync();
+    expect(service.getAvailableSkills().map(skill => skill.name)).toContain("x-research");
+    const instructions = await service.loadSkillInstructionsAsync("x-research");
+    expect(instructions).toContain("https://api.fxtwitter.com/2/profile/HANDLE/statuses?count=5");
+    expect(instructions).toContain("cursor.bottom");
+    expect(instructions).toContain("https://nitter.mizuki.st/i/lists/LIST_ID/rss");
+    expect(instructions).toContain('mode: "latest"');
+    expect(instructions).toContain("record the missing list coverage");
+    expect(service.hasInstallSteps(service.getSkill("x-research")!)).toBe(false);
   });
 
   it("should return all loaded skills via getAllSkills", async () => {

@@ -28,8 +28,14 @@ export function buildWebResearchRoutingInstruction(toolNames: readonly string[])
     ? `2. READ with ${reader}. Copy the exact URL from the task or a result, including query parameters unless explicitly instructed to remove them. Use the reader's pagination options without editing the URL.`
     : "2. READ the relevant page with an available reader. Check that it returned the requested content.");
 
-  if (search && available.has("mcp.searxng.web_url_read")) {
-    instructions.push("For public X searches use site:x.com inurl:status and relevant local terms. Open individual post links. A list widget alone supplies no posts. Indexed results may lag.");
+  if (available.has("mcp.searxng.web_url_read")) {
+    const loadX = available.has("list_skills") && available.has("load_skill")
+      ? " For X research, load x-research if available." : "";
+    instructions.push("For public X posts open the direct status URL (oEmbed)." + loadX +
+      " For known public account timelines try https://api.fxtwitter.com/2/profile/HANDLE/statuses?count=5 with the web reader; use the actual handle. This third-party API may fail. A list widget alone supplies no posts. If list membership is unknown, record incomplete coverage.");
+  }
+  if (search) {
+    instructions.push("For public X searches use site:x.com inurl:status and relevant local terms. Open individual post links. Indexed results may lag.");
   }
   if (open && navigate && read) {
     instructions.push(`3. ESCALATE for blocked or dynamic pages. If the browser is closed, call ${open} first and check it succeeded. Then call ${navigate} with the source URL and ${read} in the same browser.`);
@@ -62,6 +68,9 @@ export function buildScheduledToolGuidance(toolNames: readonly string[]): string
   if (toolNames.includes("list_skills") && toolNames.includes("load_skill")) {
     advice.push("When specialized instructions may help, call `list_skills`, then call `load_skill` with an exact returned name.");
     if (toolNames.includes("get_skill_file")) advice.push("Use `get_skill_file` for referenced resources.");
+  }
+  if (toolNames.includes("fetch_rss")) {
+    advice.push("For a requested public X list, try fetch_rss with https://nitter.mizuki.st/i/lists/LIST_ID/rss (replace LIST_ID with the actual ID), mode=latest, maxItems=150. Check returned posts and freshness. A failed or stale feed is incomplete coverage.");
   }
   const tables = toolNames.filter(name => /^(?:create_table|read_from_database|get_table_schema|delete_from_database|(?:write|update)_table_.+)$/.test(name));
   if (tables.length) {

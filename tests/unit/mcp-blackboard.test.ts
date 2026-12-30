@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { createRunCodeTool } from "../../src/tools/run-code.tool.js";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { ToolSet } from "ai";
 import { z } from "zod";
@@ -247,4 +249,31 @@ describe("public X post reading", () => {
       expect(request).not.toHaveBeenCalled();
       expect(callTool).toHaveBeenCalledWith({ name: "web_url_read", arguments: { url, ...input } });
     });
+});
+
+it("runs the bundled X timeline example on a captured JSON page", async () => {
+  const posts = Array.from({ length: 14 }, (_, i) => ({
+    id: String(100 + i), url: "https://x.com/Example/status/" + (100 + i),
+    author: { screen_name: "Example" }, created_at: "2026-01-01T10:00:00Z",
+    text: "Public test post " + i + " text".repeat(90),
+  }));
+  const cursor = "cursor-" + "x".repeat(320);
+  const page = { code: 200, results: posts, cursor: { bottom: cursor } };
+  const raw = "```json\n" + JSON.stringify(page, null, 2) + "\n```";
+  const { store, convert } = wrapMcp(raw, false, "mcp.searxng.web_url_read");
+  const visible = convert({ url: "https://api.fxtwitter.com/2/profile/Example/statuses?count=5", maxLength: 180000 });
+  const stub = JSON.parse(visible.value[0].text!);
+  expect(store.get(stub.variable)).toBe(raw);
+  const skill = readFileSync("skills/x-research/SKILL.md", "utf8");
+  const code = skill.match(/```js\n([\s\S]*?)\n```/)![1]
+    .replace("mcp_searxng_web_url_read_1", stub.variable);
+  const result = await createRunCodeTool(() => store).execute!(
+    { code }, { toolCallId: "x-timeline", messages: [] },
+  );
+  expect(result).toMatchObject({ ok: true, count: posts.length, type: "array" });
+  if (!("variable" in result)) throw new Error("Missing saved posts");
+  expect(store.get(result.variable as string)).toEqual(posts.map(p => ({
+    id: p.id, url: p.url, author: p.author.screen_name, date: p.created_at, text: p.text,
+  })));
+  expect("display" in result && result.display).toContain(cursor);
 });

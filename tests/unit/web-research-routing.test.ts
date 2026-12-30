@@ -128,3 +128,21 @@ it("recommends scheduled skills only when the task can list and load them", () =
   expect(route).not.toContain("get_skill_file");
   expect(buildScheduledToolGuidance(["list_skills", "load_skill", "get_skill_file"])).toContain("get_skill_file");
 });
+
+it("exposes the public X timeline fallback to existing web readers without granting skill tools", () => {
+  const reader = "mcp.searxng.web_url_read";
+  const route = buildScheduledToolGuidance([reader]);
+  expect(route).toContain("https://api.fxtwitter.com/2/profile/HANDLE/statuses?count=5");
+  expect(route).toContain("incomplete coverage");
+  expect(route).not.toContain("load x-research");
+  expect(buildScheduledToolGuidance([reader, "list_skills", "load_skill"])).toContain("load x-research");
+  expect(buildScheduledToolGuidance(["mcp.searxng.searxng_web_search"])).not.toContain("api.fxtwitter.com");
+});
+
+it("recommends the tested list feed only when RSS reading is in the task's tools", () => {
+  const route = buildScheduledToolGuidance(["fetch_rss", "mcp.searxng.web_url_read"]);
+  expect(route).toContain("https://nitter.mizuki.st/i/lists/LIST_ID/rss");
+  expect(route).toContain("mode=latest");
+  expect(route).toContain("freshness");
+  expect(buildScheduledToolGuidance(["mcp.searxng.web_url_read"])).not.toContain("nitter.mizuki.st");
+});
