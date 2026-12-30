@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.4
+
+- Select ready skills on a scheduled task to load their current instructions before every run. The selected skills appear in task details and can be changed or cleared without changing the schedule. Loading skills remains read-only and does not add work permissions.
+- Prefer RSS latest mode for repeatable monitoring. Explain that unseen mode marks all fetched IDs as seen before the agent reviews them or sends an alert, including entries outside the requested item limit.
+- Add a tested X list parsing example that extracts post IDs, dates, authors and text from a full RSS batch, and reports the time coverage.
+
 ## v0.5.3
 
 - Add the bundled x-research skill for reading public X posts, account timelines and lists without signing in. Use public list RSS feeds where available, verify post dates and links, and fall back to individual posts or topic search when coverage is incomplete.
