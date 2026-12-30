@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -10,6 +11,68 @@ MODULE_PATH = Path(__file__).resolve().parents[2] / "scripts" / "guarded-release
 spec = importlib.util.spec_from_file_location("blackdog_guard", MODULE_PATH)
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
+
+
+class JournalReadinessTests(unittest.TestCase):
+    unit = "blackdogbot.service"
+    invocation = "a" * 32
+    other_invocation = "b" * 32
+    ready = guard.DAEMON_READY_PROTOCOL + "\n" + guard.TELEGRAM_READY_PROTOCOL[0]
+
+    def journal(self, entries, user_log="", unreadable=False):
+        def read(argv, *, timeout):
+            self.assertEqual(timeout, 10)
+            self.assertEqual(argv[0], "journalctl")
+            if argv[1] == "--user":
+                return subprocess.CompletedProcess(argv, 0, user_log)
+            self.assertEqual(argv[1], "--system")
+            if unreadable:
+                raise subprocess.CalledProcessError(1, argv)
+            matches = dict(arg.split("=", 1) for arg in argv if arg.startswith("_"))
+            since = int(argv[argv.index("--since") + 1][1:])
+            allowed = {arg.split("=", 1)[1] for arg in argv if arg.startswith("MESSAGE=")}
+            self.assertIn(guard.DAEMON_READY_PROTOCOL, allowed)
+            self.assertIn(guard.TELEGRAM_READY_PROTOCOL[0], allowed)
+            msgs = [line for entry in entries if entry["timestamp"] >= since
+                    and all(entry.get(k) == v for k, v in matches.items())
+                    for line in entry["MESSAGE"].splitlines() if line in allowed]
+            return subprocess.CompletedProcess(argv, 0, "\n".join(msgs))
+        return read
+
+    def entry(self, **overrides):
+        entry = {"_SYSTEMD_USER_UNIT": self.unit, "_UID": str(os.getuid()),
+                 "_SYSTEMD_INVOCATION_ID": self.invocation, "timestamp": 110,
+                 "MESSAGE": self.ready}
+        entry.update(overrides)
+        return entry
+
+    def test_user_journal_does_not_need_fallback(self):
+        with patch.object(guard, "run", side_effect=self.journal([], user_log=self.ready)) as run:
+            self.assertTrue(guard.has_readiness(self.unit, self.invocation, 100))
+        self.assertEqual(run.call_count, 1)
+
+    def test_volatile_system_journal_can_supply_both_markers(self):
+        with patch.object(guard, "run", side_effect=self.journal([self.entry()])):
+            self.assertTrue(guard.has_readiness(self.unit, self.invocation, 100))
+
+    def test_fallback_rejects_unrelated_or_older_logs(self):
+        cases = [
+            self.entry(_SYSTEMD_USER_UNIT="other.service"),
+            self.entry(_UID=str(os.getuid() + 1)),
+            self.entry(_SYSTEMD_INVOCATION_ID=self.other_invocation),
+            self.entry(timestamp=99),
+            {k: v for k, v in self.entry().items() if k != "_UID"},
+        ]
+        for entry in cases:
+            with self.subTest(entry=entry), patch.object(guard, "run", side_effect=self.journal([entry])):
+                self.assertFalse(guard.has_readiness(self.unit, self.invocation, 100))
+
+    def test_unreadable_or_partial_fallback_is_not_ready(self):
+        with patch.object(guard, "run", side_effect=self.journal([self.entry()], unreadable=True)):
+            self.assertFalse(guard.has_readiness(self.unit, self.invocation, 100))
+        telegram = self.entry(MESSAGE=guard.TELEGRAM_READY_PROTOCOL[0])
+        with patch.object(guard, "run", side_effect=self.journal([telegram], user_log=guard.DAEMON_READY_PROTOCOL)):
+            self.assertFalse(guard.has_readiness(self.unit, self.invocation, 100))
 
 
 class GuardedReleaseTests(unittest.TestCase):

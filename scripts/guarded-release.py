@@ -198,6 +198,35 @@ def service_state(unit: str) -> tuple[str, int]:
     return active, pid
 
 
+def has_readiness(unit: str, invocation: str, started_at: float) -> bool:
+    # Volatile journald stores user-service messages in the system journal.
+    # Trusted journal fields keep the fallback scoped to this service owner
+    # and invocation; do not combine partial evidence from the two queries.
+    scope = [f"_SYSTEMD_INVOCATION_ID={invocation}", "--since", f"@{int(started_at)}",
+             "--no-pager", "-o", "cat"]
+    # Same-field MESSAGE matches are ORed by journalctl; the trusted identity
+    # fields are ANDed. Only capture readiness markers from the system journal.
+    markers = [f"MESSAGE={x}" for x in (DAEMON_READY_PROTOCOL, STARTED,
+                                      *TELEGRAM_READY_PROTOCOL, *TELEGRAM_READY)]
+    queries = [
+        ["journalctl", "--user", "-u", unit, *scope],
+        ["journalctl", "--system", f"_SYSTEMD_USER_UNIT={unit}", f"_UID={os.getuid()}",
+         *markers, *scope],
+    ]
+    for query in queries:
+        try:
+            after = run(query, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            continue
+        lines = set(after.splitlines())
+        daemon_ready = DAEMON_READY_PROTOCOL in lines or STARTED in after
+        telegram_ready = any(marker in lines for marker in TELEGRAM_READY_PROTOCOL) or any(
+            marker in after for marker in TELEGRAM_READY)
+        if daemon_ready and telegram_ready:
+            return True
+    return False
+
+
 def health(unit: str, before_pid: int, started_at: float, *, timeout: int = 75) -> bool:
     end = time.monotonic() + timeout
     stable_since: float | None = None
@@ -216,13 +245,7 @@ def health(unit: str, before_pid: int, started_at: float, *, timeout: int = 75) 
                 stable_identity = identity
             # An invocation identifies one service start, including its child
             # processes. Earlier ready logs must not bless a restart loop.
-            after = run(["journalctl", "--user", "-u", unit,
-                         f"_SYSTEMD_INVOCATION_ID={invocation}", "--since", f"@{int(started_at)}",
-                         "--no-pager", "-o", "cat"], timeout=10).stdout
-            lines = set(after.splitlines())
-            daemon_ready = DAEMON_READY_PROTOCOL in lines or STARTED in after
-            telegram_ready = any(marker in lines for marker in TELEGRAM_READY_PROTOCOL) or any(marker in after for marker in TELEGRAM_READY)
-            if daemon_ready and telegram_ready:
+            if has_readiness(unit, invocation, started_at):
                 if stable_since is None:
                     stable_since = time.monotonic()
                 if time.monotonic() - stable_since >= 6:
