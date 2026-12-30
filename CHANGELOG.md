@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.3
+
+- Add the bundled x-research skill for reading public X posts, account timelines and lists without signing in. Use public list RSS feeds where available, verify post dates and links, and fall back to individual posts or topic search when coverage is incomplete.
+- Give all scheduled agents, including existing schedules, read-only access to ready skill instructions and reference files. Loading a skill does not grant additional work tools, file-write access or shell access.
+- Align scheduled-task authoring and web research guidance with automatic skill access. Public X feeds can be stale or unavailable, so report coverage gaps rather than treating an incomplete scan as a complete check.
+
 ## v0.5.2
 
 - Change watchers now start with the latest private checkpoint and complete sent reports, newest first. They share the default 10,000-token history budget. Older reports drop out whole and remain available through `get_run_history`.
