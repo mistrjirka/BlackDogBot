@@ -210,7 +210,7 @@ export class CronAgent extends BaseAgentBase {
     );
     build(tools);
 
-    let currentInstruction = run.instruction;
+    let currentInstruction = await run.buildInstruction(config.scheduler?.historyTokenizerPort);
 
     // Shared store across the rebuild-restart loop: re-entering processMessageAsync
     // per restart would otherwise lose pre-restart variables (the dominant

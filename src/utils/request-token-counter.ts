@@ -1,4 +1,5 @@
 import { LoggerService } from "../services/logger.service.js";
+import { z } from "zod";
 import { encodingForModel } from "js-tiktoken";
 import { estimateImageTokensFromPart, isImageContentPart } from "./image-token-estimator.js";
 
@@ -89,6 +90,17 @@ export function getSharedEncoder(): ReturnType<typeof encodingForModel> {
 
 function _countTextTokens(text: string): number {
   return _getEncoder().encode(text).length;
+}
+
+/** Count raw text using a local llama.cpp model without generating a completion. */
+export async function countLocalTokens(content: string, tokenizerPort: number): Promise<number> {
+  const response = await fetch(`http://127.0.0.1:${tokenizerPort}/tokenize`, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(3000),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content, add_special: false }),
+  });
+  if (!response.ok) throw new Error("Tokenizer HTTP " + response.status);
+  return z.object({ tokens: z.array(z.number()).nonempty() }).parse(await response.json()).tokens.length;
 }
 
 export function countMessagesTokens(messages: unknown[]): number {

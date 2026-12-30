@@ -3,6 +3,9 @@ import { z } from "zod";
 import type { IScheduledTask, ITraceCollector } from "../shared/types/index.js";
 import type { ScheduledSender } from "../utils/scheduler-notifications.js";
 import { finishSchema, TaskHistory, type Finish } from "../services/task-history.js";
+import { LoggerService } from "../services/logger.service.js";
+import { countLocalTokens } from "../utils/request-token-counter.js";
+import { countTokens } from "../utils/token-tracker.js";
 import { VariableStore } from "../utils/variable-store.js";
 import { deliveryFor, monitoringDefaults, type Delivery } from "../utils/scheduled-policy.js";
 import { extractLastAssistantToolCalls } from "../utils/tool-call-tracker.js";
@@ -12,7 +15,8 @@ export class ScheduledRun {
   readonly delivery: Delivery;
   readonly changesOnly: boolean;
   messages: ModelMessage[] = [];
-  readonly instruction: string;
+  private readonly activation: string;
+  private readonly lastSuccess: string | null;
   private completed = false;
 
   get shouldStop(): boolean {
@@ -24,19 +28,39 @@ export class ScheduledRun {
   readonly variables = new VariableStore();
   private readonly archived = new Set<string>();
 
-  constructor(task: IScheduledTask, activation: string, budget: number, dryRun: boolean,
+  constructor(task: IScheduledTask, activation: string, private readonly budget: number, dryRun: boolean,
     private readonly trace?: ITraceCollector) {
     this.delivery = deliveryFor(task);
     this.changesOnly = this.delivery === "on_match" && task.messageDedupEnabled;
     this.history = new TaskHistory(task.taskId, activation, dryRun);
-    try {
-      const lastSuccess = task.lastRunStatus === "success" ? task.lastRunAt : null;
-      this.instruction = this.history.context(budget, this.changesOnly, lastSuccess) +
-        (this.changesOnly ? activation : this.history.activation);
-    } catch (error) {
-      this.history.close();
-      throw error;
+    this.lastSuccess = task.lastRunStatus === "success" ? task.lastRunAt : null;
+    this.activation = this.changesOnly ? activation : this.history.activation;
+  }
+
+  async buildInstruction(tokenizerPort?: number): Promise<string> {
+    let context = this.history.context(this.budget, this.changesOnly, this.lastSuccess);
+    if (!tokenizerPort || !context) return context + this.activation;
+
+    // Check only the history block. Repack whole reports if the model's
+    // tokenizer counts more tokens than the shared estimator.
+    let useBytes = false;
+    while (context) {
+      let size = Buffer.byteLength(context, "utf8");
+      if (!useBytes) {
+        try {
+          size = await countLocalTokens(context, tokenizerPort);
+        } catch {
+          LoggerService.getInstance().warn("Local history tokenizer unavailable. Using the UTF-8 byte count for this run.");
+          useBytes = true;
+        }
+      }
+      if (size <= this.budget) break;
+      // Use the cost of the selected records so each retry strictly shrinks.
+      const estimated = countTokens([{ role: "user", content: context }]);
+      const allowance = Math.floor(estimated * this.budget / size);
+      context = this.history.context(allowance, this.changesOnly, this.lastSuccess);
     }
+    return context + this.activation;
   }
 
   onStep = (messages: ModelMessage[]): void => {

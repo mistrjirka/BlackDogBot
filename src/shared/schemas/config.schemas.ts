@@ -171,6 +171,8 @@ const telegramConfigSchema = z.object({
 });
 
 const schedulerConfigSchema = z.object({
+  historyTokenizerPort: z.number().int().min(1).max(65535).optional()
+    .describe("Optional local llama.cpp port for checking the starting history token count."),
   historyTokens: z.number().int().nonnegative().optional()
     .describe("Prior scheduled chat tokens on activation. Default 10000. Zero disables automatic history."),
   enabled: z.boolean()

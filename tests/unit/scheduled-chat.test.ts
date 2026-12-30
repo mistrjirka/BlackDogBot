@@ -281,7 +281,7 @@ describe("Scheduled task chat", () => {
     }
     const job = new ScheduledRun(task, "activation", 0, true);
     try {
-      expect(job.instruction).toBe("activation");
+      expect(await job.buildInstruction()).toBe("activation");
       const page = job.history.deliveries();
       expect(page.delivered.map(entry => entry.runId)).toEqual([8, 6, 5, 4, 3]);
       expect(page.delivered[0].message).toBe(long);
@@ -301,7 +301,7 @@ describe("Scheduled task chat", () => {
     }
     const job = new ScheduledRun(task, "activation", 10_000, true);
     try {
-      expect(job.instruction.split("https://example.org/final")).toHaveLength(3);
+      expect((await job.buildInstruction()).split("https://example.org/final")).toHaveLength(3);
       const tools = wrapToolSetWithVariables(job.tools(), () => job.variables);
       const result = await tools.get_run_history.execute!({ deliveredOnly: true }, { toolCallId: "page", messages: [] });
       expect(result).toMatchObject({ savedToVariable: "get_run_history_1" });
@@ -336,6 +336,36 @@ describe("Scheduled task chat", () => {
     } finally { h.close(); }
   });
 
+  it("checks the model's count and repacks whole alerts without charging the current task", async () => {
+    const page = " weather".repeat(220);
+    for (const label of ["first", "second", "third"]) {
+      const row = new TaskHistory(task.taskId, "check", false);
+      try { row.finish({ ...alert, message: label + page }, "dispatched"); } finally { row.close(); }
+    }
+    const job = new ScheduledRun(task, "current task", 1000, true);
+    const tokenize = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ tokens: Array(1010).fill(1) }))
+      .mockResolvedValueOnce(Response.json({ tokens: Array(900).fill(1) }));
+    try {
+      expect(await job.buildInstruction()).toContain("first" + page);
+      expect(tokenize).not.toHaveBeenCalled();
+      const text = await job.buildInstruction(8080);
+      expect(tokenize).toHaveBeenCalledTimes(2);
+      expect(tokenize.mock.calls[0][0]).toBe("http://127.0.0.1:8080/tokenize");
+      const checked = JSON.parse(String(tokenize.mock.calls[1][1]?.body)).content;
+      expect(checked).not.toContain("current task");
+      expect(text).toBe(checked + "current task");
+      expect(text).not.toContain("first");
+      expect(text).toContain("second" + page);
+      expect(text).toContain("third" + page);
+      tokenize.mockRejectedValueOnce(new Error("offline"));
+      const fallback = await job.buildInstruction(8080);
+      expect(tokenize).toHaveBeenCalledTimes(3);
+      expect(Buffer.byteLength(fallback.slice(0, -"current task".length))).toBeLessThanOrEqual(1000);
+      expect(fallback).toContain("private");
+    } finally { job.history.close(); }
+  });
+
   it("keeps a genuine new decision even when it says unchanged or repeats a long URL", async () => {
     const url = "https://example.org/" + "link".repeat(75);
     const old = new TaskHistory(task.taskId, "earlier", false);
@@ -350,24 +380,26 @@ describe("Scheduled task chat", () => {
     } finally { job.history.close(); }
   });
 
-  it("uses only the prior success time after a reset and replaces it with fresh observations", () => {
+  it("uses only the prior success time after a reset and replaces it with fresh observations", async () => {
     const lastRunAt = "2026-10-10T12:00:00.000Z";
     const watcher = { ...task, lastRunAt, lastRunStatus: "success" as const };
     const first = new ScheduledRun(watcher, "check", 5000, true);
     try {
-      expect(first.instruction).toContain("Last successful check: " + lastRunAt);
-      expect(first.instruction).not.toContain("lastDeliveredRun");
+      const instruction = await first.buildInstruction();
+      expect(instruction).toContain("Last successful check: " + lastRunAt);
+      expect(instruction).not.toContain("lastDeliveredRun");
       expect(first.history.deliveries().delivered).toEqual([]);
       expect(first.history.context(0, true, lastRunAt)).toBe("");
     } finally { first.history.close(); }
     const failed = new ScheduledRun({ ...watcher, lastRunStatus: "failure" }, "check", 5000, true);
-    try { expect(failed.instruction).toBe("check"); } finally { failed.history.close(); }
+    try { expect(await failed.buildInstruction()).toBe("check"); } finally { failed.history.close(); }
     const save = new TaskHistory(task.taskId, "now", false);
     try { save.finish(silent, "silent"); } finally { save.close(); }
     const next = new ScheduledRun(watcher, "again", 5000, true);
     try {
-      expect(next.instruction).toContain(silent.summary);
-      expect(next.instruction).not.toContain(lastRunAt);
+      const instruction = await next.buildInstruction();
+      expect(instruction).toContain(silent.summary);
+      expect(instruction).not.toContain(lastRunAt);
     } finally { next.history.close(); }
   });
 
@@ -608,7 +640,7 @@ describe("Scheduled task chat", () => {
     } finally { outbox.close(); }
   });
 
-  it("shows complete deliveries newest first in the starting prompt without replaying old private notes", () => {
+  it("shows complete deliveries newest first in the starting prompt without replaying old private notes", async () => {
     const h = new TaskHistory(task.taskId, "first", false);
     h.finish({ ...alert, summary: "unrelated recap" }, "dispatched");
     h.close();
@@ -617,12 +649,13 @@ describe("Scheduled task chat", () => {
     later.close();
     const run = new ScheduledRun(task, "third", 5000, true);
     try {
-      expect(run.instruction).toContain('"message":"changed"');
-      expect(run.instruction).toContain("next event");
-      expect(run.instruction.indexOf("next event")).toBeLessThan(run.instruction.indexOf("changed"));
+      const instruction = await run.buildInstruction();
+      expect(instruction).toContain('"message":"changed"');
+      expect(instruction).toContain("next event");
+      expect(instruction.indexOf("next event")).toBeLessThan(instruction.indexOf("changed"));
       expect(run.history.deliveries().delivered).toEqual([{runId: 2, message: "next event"}, {runId: 1, message: "changed"}]);
-      expect(run.instruction).toContain("current coverage");
-      expect(run.instruction).not.toContain("unrelated recap");
+      expect(instruction).toContain("current coverage");
+      expect(instruction).not.toContain("unrelated recap");
       expect(run.history.read(undefined, 1).page).toContain("unrelated recap");
     } finally { run.history.close(); }
   });
