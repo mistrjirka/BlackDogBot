@@ -9,6 +9,16 @@ disableModelInvocation: false
 
 Use only the tools already available. This workflow needs no X account, API key or shell access. Use public records and stop on access restrictions. Do not send private URLs, cookies, credentials or other private data to a third-party reader.
 
+## Public lists
+
+For a public X list URL of the form `https://x.com/i/lists/LIST_ID`, try its public RSS feed at `https://nitter.mizuki.st/i/lists/LIST_ID/rss`. Replace LIST_ID with the digits from the supplied URL. This third-party endpoint returned 99 entries from a real list on 2026-12-30. It can fail or become stale. If blocked, stop using that route rather than trying to circumvent a challenge.
+
+When available, call `fetch_rss` with that URL, `maxItems: 150`, and `mode: "latest"`. Do not use "unseen" for change alerts: it marks the feed items seen before their relevance or delivery is decided. Check the returned title, link, item count, dates and feed age. The full items array may be stored in a variable. Use `run_code` or `inspect_variable` to read it, including entries outside the preview. Examine `pubDate`, `dc_creator`, `contentMarkdown` and `link`. The ID is the numeric segment after /status/. For a mirror link to an actual public post, construct its original X link with the observed handle and ID (for example `https://x.com/HANDLE/status/POST_ID`), and read the original embed for significant candidates. Identify the mirror as the source if the embed fails.
+
+If the feed is unavailable, inspect the list URL or public embed at `https://publish.x.com/oembed?url=ENCODED_LIST_URL&omit_script=1`. The latter may return just its title and widget link. A login page or empty widget does not mean there are no new posts. The official list feed and membership APIs require authorization. FxEmbed has no documented list feed.
+
+If the user provides the list's member handles, or a public source really shows them, check the individual account timelines above. Preserve the observed membership source and distinguish partial membership from a complete roster. Do not treat the list owner or an unrelated account as a member without evidence. If the list cannot be read, use any topic search or known-account fallback allowed by the task, record the missing list coverage, and ask for an exported member roster if exact coverage matters.
+
 ## Individual posts
 
 1. Open a direct public `https://x.com/HANDLE/status/POST_ID` or `https://twitter.com/HANDLE/status/POST_ID` with `mcp.searxng.web_url_read` when available. It tries X's official oEmbed service first. Verify the returned author, date, ID and post text. A linked video, image, thread or reply has not been read unless the tool actually returned its content.
@@ -44,16 +54,6 @@ return { posts, nextCursor };
 The code result saves the posts array. Use the exact cursor printed before the posts, because variable metadata may shorten long strings. If the response is cut off, use a smaller page or fetch a complete response before parsing. If there are more relevant posts, pass the exact `cursor.bottom` as the URL-encoded `cursor` query parameter to get the next page. Stop at the requested time boundary. Check timestamps rather than assuming order, and distinguish reposts from newly authored posts. The direct URLs and IDs are the stable identifiers. Do not retry a failing or rate-limited endpoint repeatedly.
 
 If FxEmbed is unavailable, search indexed X posts for the account and relevant terms, for example `site:x.com/NASA/status`. Also try `site:twitter.com/NASA/status`. Read individual links. Indexed results may omit recent posts. Do not present partial coverage as the account's complete timeline.
-
-## Public lists
-
-For a public X list URL of the form `https://x.com/i/lists/LIST_ID`, try its public RSS feed at `https://nitter.mizuki.st/i/lists/LIST_ID/rss`. Replace LIST_ID with the digits from the supplied URL. This third-party endpoint returned 99 entries from a real list on 2026-12-30. It can fail or become stale. If blocked, stop using that route rather than trying to circumvent a challenge.
-
-When available, call `fetch_rss` with that URL, `maxItems: 150`, and `mode: "latest"`. Do not use "unseen" for change alerts: it marks the feed items seen before their relevance or delivery is decided. Check the returned title, link, item count, dates and feed age. The full items array may be stored in a variable. Use `run_code` or `inspect_variable` to read it, including entries outside the preview. Examine `pubDate`, `dc_creator`, `contentMarkdown` and `link`. The ID is the numeric segment after /status/. For a mirror link to an actual public post, construct its original X link with the observed handle and ID (for example `https://x.com/HANDLE/status/POST_ID`), and read the original embed for significant candidates. Identify the mirror as the source if the embed fails.
-
-If the feed is unavailable, inspect the list URL or public embed at `https://publish.x.com/oembed?url=ENCODED_LIST_URL&omit_script=1`. The latter may return just its title and widget link. A login page or empty widget does not mean there are no new posts. The official list feed and membership APIs require authorization. FxEmbed has no documented list feed.
-
-If the user provides the list's member handles, or a public source really shows them, check the individual account timelines above. Preserve the observed membership source and distinguish partial membership from a complete roster. Do not treat the list owner or an unrelated account as a member without evidence. If the list cannot be read, use any topic search or known-account fallback allowed by the task, record the missing list coverage, and ask for an exported member roster if exact coverage matters.
 
 ## Monitoring
 

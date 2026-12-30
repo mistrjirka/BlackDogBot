@@ -5,7 +5,9 @@ export const deliverySchema = z.enum(["on_match", "every_run", "silent"])
   .describe("on_match for conditional alerts, every_run for reports and reminders, silent for private work only.");
 
 export type Delivery = z.infer<typeof deliverySchema>;
-export const automaticRunTools = ["finish_task", "get_run_history", "inspect_variable", "run_code", "verify_claim_evidence"];
+// These expose instructions and reference files, not additional work permissions.
+export const scheduledSkillTools = ["list_skills", "load_skill", "get_skill_file"] as const;
+export const automaticRunTools = ["finish_task", "get_run_history", "inspect_variable", "run_code", "verify_claim_evidence", ...scheduledSkillTools];
 type StoredDelivery = Pick<IScheduledTask, "notifyUser" | "tools">;
 
 function isDeliveryTool(name: string): boolean {

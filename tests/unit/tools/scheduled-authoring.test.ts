@@ -27,7 +27,7 @@ vi.mock("../../../src/services/skill-loader.service.js", () => ({
 
 describe("scheduled task authoring", () => {
   it.each(["on_match", "every_run", "silent"] as const)("keeps %s delivery independent of the selected tools", (mode) => {
-    const stored = deliverySettings(mode, ["fetch_rss", "send_message", "finish_task", "run_code", "inspect_variable"]);
+    const stored = deliverySettings(mode, ["fetch_rss", "send_message", "finish_task", "run_code", "inspect_variable", "list_skills", "load_skill", "get_skill_file"]);
     expect(deliveryFor(stored)).toBe(mode);
     expect(stored.notifyUser).toBe(mode === "every_run");
     expect(stored.tools).toEqual(mode === "silent" ? ["fetch_rss"] : ["fetch_rss", "finish_task"]);
@@ -118,21 +118,21 @@ describe("scheduled task authoring", () => {
   });
 
   it.each([
-    { tools: ["finish_task"], skills: false },
-    { tools: ["load_skill", "fetch_rss", "finish_task"], skills: true },
-  ])("exposes only runnable skills to the verifier with $tools", async ({ tools, skills }) => {
+    { tools: ["finish_task"] },
+    { tools: ["load_skill", "fetch_rss", "finish_task"] },
+  ])("exposes ready skills to every schedule's verifier with $tools", async ({ tools }) => {
     const instructions = "Report changes in the city bulletin.";
     const result = await verifyCronInstructionsAsync({
       taskType: "interval", tools, instructions, notifyUser: false,
       schedule: { type: "interval", every: { hours: 24, minutes: 0 }, offsetFromDayStart: { hours: 8, minutes: 0 }, timezone: "Europe/Prague" },
     });
-    expect(context).toHaveBeenCalledWith(expect.arrayContaining([...tools, "get_run_history", "run_code", "finish_task"]));
+    expect(context).toHaveBeenCalledWith(expect.arrayContaining([...tools, "get_run_history", "run_code", "finish_task", "list_skills", "load_skill", "get_skill_file"]));
     const prompt = verify.mock.lastCall![0].prompt;
     expect(result.isClear).toBe(false);
     expect(prompt).toContain(instructions);
     expect(prompt).toContain(monitoringDefaults("interval"));
     expect(prompt).toContain("Europe/Prague");
-    expect(prompt.includes("news-digest")).toBe(skills);
+    expect(prompt).toContain("news-digest");
     expect(prompt).not.toMatch(/via load_skill: .*scheduled-tasks/);
     expect(prompt).toContain("do not require tables");
   });

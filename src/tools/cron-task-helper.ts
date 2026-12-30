@@ -47,9 +47,7 @@ export async function verifyCronInstructionsAsync(
     existingTask: options.existingTask,
     proposedTools: runTools,
     intention: options.intention,
-    availableSkills: options.tools.includes("load_skill")
-      ? SkillLoaderService.getInstance().getAvailableSkills().map(skill => skill.name).filter(name => name !== "scheduled-tasks")
-      : [],
+    availableSkills: SkillLoaderService.getInstance().getAvailableSkills().map(skill => skill.name).filter(name => name !== "scheduled-tasks"),
   });
   const model = AiProviderService.getInstance().getModel();
   const verificationResult = await generateObjectWithRetryAsync({

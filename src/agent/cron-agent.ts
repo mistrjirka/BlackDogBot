@@ -35,6 +35,7 @@ import { buildPerTableToolsAsync, buildUpdateTableToolsAsync } from "../utils/pe
 import { redactSensitiveData } from "../utils/log-redaction.js";
 import { attachDelegateAgentTool } from "./delegate-agent.js";
 import { resolveLegacyCronToolName, getMissingCronTools } from "../utils/cron-tool-validation.js";
+import { scheduledSkillTools } from "../utils/scheduled-policy.js";
 
 
 
@@ -346,7 +347,9 @@ export class CronAgent extends BaseAgentBase {
     }
 
     const resolvedTools: ToolSet = {};
-    const effectiveToolNames = toolNames.filter(name => !missingTools.includes(name));
+    // Every schedule can discover and read ready skills, including old task records.
+    // Loading instructions never expands the task's work-tool allowlist.
+    const effectiveToolNames = [...new Set([...toolNames.filter(name => !missingTools.includes(name)), ...scheduledSkillTools])];
     for (const toolName of effectiveToolNames) {
       // Preserve the saved invocation name for older schedules.
       if (toolName !== "delegate_agent") resolvedTools[toolName] = availableTools[resolveLegacyCronToolName(toolName)];

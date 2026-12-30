@@ -20,6 +20,7 @@ import { ConfigService } from "../../src/services/config.service.js";
 import { AiProviderService } from "../../src/services/ai-provider.service.js";
 import { McpService } from "../../src/services/mcp.service.js";
 import { PromptService } from "../../src/services/prompt.service.js";
+import { SkillLoaderService } from "../../src/services/skill-loader.service.js";
 import { executeCronTaskAsync } from "../../src/executors/cron-task-executor.js";
 import { wrapToolSetWithVariables } from "../../src/utils/variable-store.js";
 import { countTokens } from "../../src/utils/token-tracker.js";
@@ -742,6 +743,39 @@ describe("Scheduled task chat", () => {
       await run.complete(send);
       expect(send).toHaveBeenCalledExactlyOnceWith(alert.message);
     } finally { run.history.close(); }
+  });
+
+  it("discovers and reads bundled skills in a legacy schedule without granting work tools", async () => {
+    vi.stubEnv("HOME", dir);
+    await SkillLoaderService.getInstance().loadAllSkillsAsync();
+    let calls = 0;
+    const steps = [
+      { name: "list_skills", input: {} },
+      { name: "load_skill", input: { skillName: "x-research" } },
+      { name: "inspect_variable", input: { name: "load_skill_1", offset: 0, maxChars: 4000 } },
+      { name: "finish_task", input: silent },
+    ];
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        const step = steps[calls++];
+        return {
+          content: [{ type: "tool-call", toolCallId: "skill" + calls,
+            toolName: step.name, input: JSON.stringify(step.input) }],
+          finishReason: { unified: "tool-calls", raw: "tool_calls" },
+          usage: { inputTokens: { total: 250 }, outputTokens: { total: 20 } }, warnings: [],
+        };
+      },
+    });
+    await configure(model);
+    expect((await CronAgent.getInstance().executeTaskAsync(task, vi.fn())).text).toBe("stable");
+    expect(calls).toBe(4);
+    const names = model.doGenerateCalls[0].tools?.map(t => t.name);
+    expect(names).toEqual(expect.arrayContaining(["list_skills", "load_skill", "get_skill_file"]));
+    expect(names).not.toContain("fetch_rss");
+    expect(names).not.toContain("run_cmd");
+    expect(names).not.toContain("write_file");
+    expect(JSON.stringify(model.doGenerateCalls[1].prompt)).toContain("x-research");
+    expect(JSON.stringify(model.doGenerateCalls[3].prompt)).toContain("nitter.mizuki.st");
   });
 
   it("runs the real SDK loop, retains silent turns, uses normal mid-run compaction and stops at finish", async () => {
