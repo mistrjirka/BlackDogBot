@@ -113,7 +113,7 @@ const _CategoryDefinitions: ICategoryDefinition[] = [
   {
     key: "command_execution_tools",
     goal: "Assess whether command execution tool descriptions clearly explain lifecycle, status handling, and diagnostics fields.",
-    toolNames: ["run_cmd", "run_cmd_input", "get_cmd_status", "get_cmd_output", "wait_for_cmd", "stop_cmd"],
+    toolNames: ["ssh_run", "run_cmd", "run_cmd_input", "get_cmd_status", "get_cmd_output", "wait_for_cmd", "stop_cmd"],
     allowedIssueTitles: [
       "missing description",
       "missing output fields",
@@ -143,7 +143,7 @@ const _CategoryDefinitions: ICategoryDefinition[] = [
   {
     key: "file_and_web_tools",
     goal: "Assess whether file and web tool descriptions provide clear operational constraints and expected use patterns.",
-    toolNames: ["read_file", "inspect_variable", "run_code", "verify_claim_evidence", "read_image", "write_file", "append_file", "edit_file", "fetch_rss", "searxng"],
+    toolNames: ["ssh_edit", "ssh_copy", "read_file", "inspect_variable", "run_code", "verify_claim_evidence", "read_image", "write_file", "append_file", "edit_file", "fetch_rss", "searxng"],
     allowedIssueTitles: [
       "missing description",
       "missing output fields",
