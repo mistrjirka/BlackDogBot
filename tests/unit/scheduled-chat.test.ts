@@ -745,12 +745,11 @@ describe("Scheduled task chat", () => {
     } finally { run.history.close(); }
   });
 
-  it("discovers and reads bundled skills in a legacy schedule without granting work tools", async () => {
+  it("sees ready skill descriptions and loads a relevant skill on demand without granting work tools", async () => {
     vi.stubEnv("HOME", dir);
     await SkillLoaderService.getInstance().loadAllSkillsAsync();
     let calls = 0;
     const steps = [
-      { name: "list_skills", input: {} },
       { name: "load_skill", input: { skillName: "x-research" } },
       { name: "inspect_variable", input: { name: "load_skill_1", offset: 0, maxChars: 4000 } },
       { name: "finish_task", input: silent },
@@ -768,14 +767,19 @@ describe("Scheduled task chat", () => {
     });
     await configure(model);
     expect((await CronAgent.getInstance().executeTaskAsync(task, vi.fn())).text).toBe("stable");
-    expect(calls).toBe(4);
+    expect(calls).toBe(3);
     const names = model.doGenerateCalls[0].tools?.map(t => t.name);
     expect(names).toEqual(expect.arrayContaining(["list_skills", "load_skill", "get_skill_file"]));
     expect(names).not.toContain("fetch_rss");
     expect(names).not.toContain("run_cmd");
     expect(names).not.toContain("write_file");
-    expect(JSON.stringify(model.doGenerateCalls[1].prompt)).toContain("x-research");
-    expect(JSON.stringify(model.doGenerateCalls[3].prompt)).toContain("nitter.mizuki.st");
+    const firstPrompt = JSON.stringify(model.doGenerateCalls[0].prompt);
+    expect(firstPrompt).toContain("Ready skill catalog");
+    expect(firstPrompt).toContain("x-research");
+    expect(firstPrompt).toContain("Read public X (Twitter) posts, account timelines and lists");
+    expect(firstPrompt).not.toContain("nitter.mizuki.st");
+    expect(firstPrompt).not.toContain("Selected skills for this run");
+    expect(JSON.stringify(model.doGenerateCalls[2].prompt)).toContain("nitter.mizuki.st");
   });
 
   it("preloads selected skills into the first user request without an extra model call or work permissions", async () => {

@@ -152,7 +152,7 @@ export const CRON_TOOL_DESCRIPTIONS: Record<string, string> = {
     "Args: tableName (string, required); where (string, required).",
 
   list_skills:
-    "List ready skills and their descriptions; unavailableSkills reports model-visible setup failures and retry state. Use an exact returned ready name with load_skill to load advisory instructions.",
+    "Refresh ready skills and descriptions; unavailableSkills reports model-visible setup failures and retry state. Call load_skill directly for an exact ready name already shown in the prompt catalog.",
 
   load_skill:
     "Load the instructions for a named skill into the current tool loop. This is instruction-only and does not spawn a worker. " +

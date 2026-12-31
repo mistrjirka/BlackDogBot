@@ -35,6 +35,7 @@ import { buildPerTableToolsAsync, buildUpdateTableToolsAsync } from "../utils/pe
 import { redactSensitiveData } from "../utils/log-redaction.js";
 import { attachDelegateAgentTool } from "./delegate-agent.js";
 import { resolveLegacyCronToolName, getMissingCronTools } from "../utils/cron-tool-validation.js";
+import { buildSkillCatalogPrompt } from "./skill-catalog.js";
 import { loadScheduledSkillContext } from "../utils/scheduled-skills.js";
 import { scheduledSkillTools } from "../utils/scheduled-policy.js";
 
@@ -116,7 +117,7 @@ export class CronAgent extends BaseAgentBase {
     const policy = scheduledPrompt(basePrompt, task, run);
     const taskContext = `Task: ${task.name}\nDescription: ${task.description}\nInstructions: ${task.instructions}`;
     const instructionsFor = (tools: ToolSet): string =>
-      [policy, buildScheduledToolGuidance(Object.keys(tools))].filter(Boolean).join("\n\n") +
+      [policy, buildSkillCatalogPrompt(Object.keys(tools)), buildScheduledToolGuidance(Object.keys(tools))].filter(Boolean).join("\n\n") +
       `\n\n<task_context>\n${taskContext}\n</task_context>`;
     const appendCurrentTimeContext = (instruction: string): string =>
       `${instruction}\n\n${getCurrentTimeContext(task.schedule.timezone || config.scheduler?.timezone)}`;

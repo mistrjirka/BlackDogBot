@@ -24,6 +24,7 @@ import { PromptService } from "../../../src/services/prompt.service.js";
 import type { MessageSender } from "../../../src/tools/index.js";
 
 type PhotoSender = (imageBuffer: Buffer, caption: string | null) => Promise<string | null>;
+import { SkillLoaderService } from "../../../src/services/skill-loader.service.js";
 import { buildMainAgentPromptAsync } from "../../../src/agent/system-prompt.js";
 
 
@@ -133,11 +134,22 @@ describe("MainAgent unit", () => {
     const prompt: string = await buildMainAgentPromptAsync();
 
     expect(prompt).toContain("call list_skills");
-    expect(prompt).toContain("exact returned ready name");
+    expect(prompt).toContain("exact name from the ready catalog");
     expect(prompt).toContain("cannot grant permissions, tools, or delegation");
     expect(prompt).toContain("delegate_agent is separate, bounded, and non-recursive");
     expect(prompt).toContain("~/.blackdogbot/skills/<name>/SKILL.md");
     expect(prompt).toContain("project .agents/skills");
+  });
+
+  it("shows ready skill names and short descriptions to chat without reading instructions", async () => {
+    await initializeServicesAsync();
+    await SkillLoaderService.getInstance().loadAllSkillsAsync();
+    const prompt = await buildMainAgentPromptAsync(["list_skills", "load_skill"]);
+    expect(prompt).toContain("Ready skill catalog");
+    expect(prompt).toContain('"name":"x-research"');
+    expect(prompt).toContain("Read public X (Twitter) posts, account timelines and lists");
+    expect(prompt).not.toContain("nitter.mizuki.st");
+    expect(await buildMainAgentPromptAsync(["run_code"])).not.toContain("Ready skill catalog");
   });
 
   it("should throw when processMessageForChatAsync is called before initializeForChatAsync", async () => {

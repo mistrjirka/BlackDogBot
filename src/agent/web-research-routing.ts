@@ -19,7 +19,7 @@ export function buildWebResearchRoutingInstruction(toolNames: readonly string[])
     "Web research tool priority. Call only exact names in the supplied tool list. If a tool is unavailable, choose a listed alternative.",
   ];
   if (available.has("list_skills") && available.has("load_skill")) {
-    instructions.push("For disputed or version-dependent facts, use list_skills and load_skill to load web-research if available. You can skip it for a trivial lookup.");
+    instructions.push("For disputed or version-dependent facts, load web-research directly if listed in the ready catalog. You can skip it for a trivial lookup.");
   }
   instructions.push(search
     ? `1. DISCOVER with ${search}. Read supplied URLs directly. Also search when requested or needed. Follow the task’s source order. If an engine denies access, use another source instead of repeating the same search.`
@@ -66,7 +66,7 @@ export function buildWebResearchRoutingInstruction(toolNames: readonly string[])
 export function buildScheduledToolGuidance(toolNames: readonly string[]): string {
   const advice: string[] = [];
   if (toolNames.includes("list_skills") && toolNames.includes("load_skill")) {
-    advice.push("Follow skills already loaded for the run. For additional specialized instructions call `list_skills`, then call `load_skill` with an exact returned name.");
+    advice.push("Follow skills already loaded for the run. For additional specialized work, call `load_skill` directly with the exact ready name from the catalog. Only call `list_skills` if its catalog needs refreshing or is incomplete.");
     if (toolNames.includes("get_skill_file")) advice.push("Use `get_skill_file` for referenced resources.");
   }
   if (toolNames.includes("fetch_rss")) {

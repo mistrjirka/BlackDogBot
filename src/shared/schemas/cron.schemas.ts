@@ -90,7 +90,7 @@ export const cronMessageHistorySchema = z.object({
 });
 
 export const scheduledSkillNamesSchema = z.array(z.string().trim().min(1).max(128)).max(8)
-  .optional().describe("Exact ready skill names to load before each run. Omit to keep existing choices on edit; [] clears them.");
+  .optional().describe("Optional explicit preload: exact ready skill names whose full instructions must load before every run. Default is on-demand via the ready catalog. Omit to keep existing choices on edit; [] clears them.");
 
 export const scheduledTaskSchema = z.object({
   taskId: z.string()

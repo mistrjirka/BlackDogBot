@@ -24,7 +24,7 @@ describe("web research tool routing", () => {
   it("loads general research guidance when useful, without a mandatory verification checklist", () => {
     const route = buildWebResearchRoutingInstruction(all);
     expect(route).toContain("load web-research");
-    expect(route).toContain("list_skills");
+    expect(route).toContain("directly if listed in the ready catalog");
     expect(route).toContain("skip it for a trivial lookup");
     expect(route).not.toContain("verify_claim_evidence");
     expect(route).not.toContain("PS4");
@@ -124,7 +124,7 @@ it("recommends scheduled skills only when the task can list and load them", () =
   expect(buildScheduledToolGuidance(["list_skills"])).toBe("");
   const route = buildScheduledToolGuidance(["list_skills", "load_skill"]);
   expect(route).toContain("call `list_skills`");
-  expect(route).toContain("call `load_skill` with an exact returned name");
+  expect(route).toContain("call `load_skill` directly with the exact ready name");
   expect(route).not.toContain("get_skill_file");
   expect(buildScheduledToolGuidance(["list_skills", "load_skill", "get_skill_file"])).toContain("get_skill_file");
 });
