@@ -64,6 +64,18 @@ Share only the **initial guest password**. The guest can change it after signing
 
 A scheduled research job can, for example, search for recent articles with SearXNG, fetch and render them with Scrapling, then send a digest to Telegram. A task must explicitly list the tools it needs; unavailable tools cause a recorded failure rather than silent omission.
 
+## Remote work
+
+The bundled [SSH skill](skills/ssh/SKILL.md) uses OpenSSH on the bot host. Full chats can use the tools. Give scheduled tasks only the tools they need. Read-only chats cannot use them.
+
+- `ssh_run` sends a script to `sh`, `bash` or `python3` through stdin, optionally inside a remote Docker container.
+- `ssh_edit` previews an exact replacement. Repeat with `apply=true` to replace a regular UTF-8 file of up to 4 MiB. The remote host needs Python 3. Validate application configuration separately.
+- `ssh_copy` uses SCP with absolute paths. Use OpenSSH 9 or newer with SFTP. Two remote hosts transfer through the bot host. Recursive copies follow symlinks and may overwrite destination files.
+
+Configure aliases, identity files, jump hosts and ports in the service user's `~/.ssh/config`. Verify host keys before the first run. The tools require trusted hosts and default to passwordless access. Make the SSH agent available to the service if needed.
+
+For interactive authentication, set `SSH_ASKPASS` in the service environment to the absolute path of a trusted password prompt program accessible to the operator. Explicitly request password authentication to enable `prompt=true`. OpenSSH then calls the helper directly. Never include a password in chat, scripts, or tool arguments. Use unattended keys for schedules.
+
 ## Operation
 
 ```sh

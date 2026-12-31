@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.5
+
+- Cancelling a chat keeps completed tool calls and results in history and marks the task as stopped. The next turn can check what changed without automatically resuming.
+- The bundled `ssh` skill covers remote commands, Docker, file edits and transfers. `ssh_run` sends scripts directly, `ssh_edit` previews exact replacements, and `ssh_copy` copies files and folders between local and remote hosts. OpenSSH uses the bot account's normal keys and configuration. Password prompts require an explicit request and an operator-configured `SSH_ASKPASS` helper.
+- Chat, scheduled and delegated agents see ready skill names and short descriptions. They load instructions on demand. Scheduled tasks can still select skills to load before each run.
+- Editing a scheduled task's instructions or description resets its history. Timing changes alone keep history.
+- Guarded upgrades also check the system journal when the user journal is volatile.
+
 ## v0.5.4
 
 - Select ready skills on a scheduled task to load their current instructions before every run. The selected skills appear in task details and can be changed or cleared without changing the schedule. Loading skills remains read-only and does not add work permissions.
