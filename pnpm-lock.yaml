@@ -1182,22 +1182,22 @@ packages:
     resolution: {integrity: sha512-fXiAzMjTvkjrla4JUK5LPydeNogVyBIItTfyn8XutvOR06pxtVyFd8PAyi3XQaMETfs7jT9kM6zKBAK61VA9UQ==, tarball: https://npm.jsr.io/~/11/@jsr/b-fuze__deno-dom/0.1.49.tgz}
 
   '@jsr/denosaurs__plug@1.0.3':
-    resolution: {integrity: sha512-L6QH5J5RL5RRAyHdoq5azKdnSXzHIN5ZA4nChF5Xqjgk+VdzmRiJ756C04Shuq3qNRbXjK/oQ63eOeSnSCnFTw==, tarball: https://npm.jsr.io/~/11/@jsr/denosaurs__plug/1.0.3.tgz}
+    resolution: {integrity: sha512-KdUuCiC/8yGlaFysW9EuM+AC4VxMQaRWqJuDUk1v1D85t4FxV1Sz/rXtSuR9AtKReB/QRsrF8Kq4ld7jO37iuw==, tarball: https://npm.jsr.io/@jsr/denosaurs__plug/-/denosaurs__plug-1.0.3.tgz}
 
   '@jsr/std__assert@0.213.1':
-    resolution: {integrity: sha512-mbq7QHPHeAJiJJlwmjNI0uoZlvIU2rG89df8ceeJB1pgE5b54DkiNhjQmmfBft0/fYO8/d933rBYwcNzuLxhXA==, tarball: https://npm.jsr.io/~/11/@jsr/std__assert/0.213.1.tgz}
+    resolution: {integrity: sha512-0nKTZIoK0G5OPHJw/qSaZQfUbx7tQPBySSrc3742N1pJRzEiWHiTFNB7+qDfH8lQvpwWzB5xyRJ+rV5oxIDYGg==, tarball: https://npm.jsr.io/@jsr/std__assert/-/std__assert-0.213.1.tgz}
 
   '@jsr/std__encoding@0.213.1':
-    resolution: {integrity: sha512-VW5Kxmaaj0fLjH1DNkycEgZs8awr75mRePwrP651rTSheG1DSKZK7wtxHMXWeIpj4aFlNWXZg78MQ+yjIHFwWQ==, tarball: https://npm.jsr.io/~/11/@jsr/std__encoding/0.213.1.tgz}
+    resolution: {integrity: sha512-fvj84GGs+UuDT4dc3W/nd/8t/S3O/H+Sky15C5H909HVVSjb938J6KXQlppuFxBuxmcYZKkWvD40cD5s2TzsSQ==, tarball: https://npm.jsr.io/@jsr/std__encoding/-/std__encoding-0.213.1.tgz}
 
   '@jsr/std__fmt@0.213.1':
-    resolution: {integrity: sha512-dFNL7NZoEb3dH8SlV2Ze1ZBPotEyTu/g5f6oawG79oxuMCUWE2xCTE1X+W7ySmZOYyAQuptVEplPnLsYgkc9PQ==, tarball: https://npm.jsr.io/~/11/@jsr/std__fmt/0.213.1.tgz}
+    resolution: {integrity: sha512-LKf+KKJzAqS1d3hmemvLAmYQrG2PG3lLmWlDvPG0LxIqWr6uDrElMS7Vo4Uvyuwy5uQnhOGLWW7fmjwhmU7s+g==, tarball: https://npm.jsr.io/@jsr/std__fmt/-/std__fmt-0.213.1.tgz}
 
   '@jsr/std__fs@0.213.1':
-    resolution: {integrity: sha512-/JK8Qva6RovZ+r5rwYOfciu7Dcfe0keHkjhUVOQuF1lRiM556uAm8fM1SP89ByMjU7CV/p46CcE5KoNVJzCQew==, tarball: https://npm.jsr.io/~/11/@jsr/std__fs/0.213.1.tgz}
+    resolution: {integrity: sha512-eIlRMJP7KfLDqzFPX/mrouZd0wrIFYRsYHc4YT1clhHSoyj/OgWX6B4DCsI5gXSuOFEgi7w6oXUgcaIx6BnhBQ==, tarball: https://npm.jsr.io/@jsr/std__fs/-/std__fs-0.213.1.tgz}
 
   '@jsr/std__path@0.213.1':
-    resolution: {integrity: sha512-9DWJ/tE+iGHtAKB3NDJ8/wg+KLjPRX0I6CmrDwpzntwO/m9Qrhe9eFZ7zYGWpsP4Vai96eNDtigK2MzDucbc4g==, tarball: https://npm.jsr.io/~/11/@jsr/std__path/0.213.1.tgz}
+    resolution: {integrity: sha512-NigYZfbYsv+UsecbFrs7aRJK4wNaxNkGdfsfaMZO+mIRBsh7fYJ+ANVwUxuNj8Gz3A5Ig1fl7WLv7SuDl6+zZw==, tarball: https://npm.jsr.io/@jsr/std__path/-/std__path-0.213.1.tgz}
 
   '@lancedb/lancedb-darwin-arm64@0.17.0':
     resolution: {integrity: sha512-lYzjA9ZX5VEr2TjSIVS2CutI+VjD0InnoyI2cbPESM3qIrjR+qOLG5dt2TFRzQZdzAbWHaB61Mr43yZv//KUag==}
