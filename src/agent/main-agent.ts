@@ -728,6 +728,15 @@ export class MainAgent extends BaseAgentBase {
       }
       const activeAgent: ToolLoopAgent = perChatAgent;
 
+      // The SDK can stop between a completed tool step and the next prepareStep.
+      // Keep that step only until a newer snapshot replaces its input.
+      const pendingStep: { input: ModelMessage[] | null; output: ModelMessage[] } = { input: null, output: [] };
+      const onStepEnd = ({ response }: { response: { messages: ModelMessage[] } }): void => {
+        if (!response.messages.some(message => message.role === "tool")) return;
+        pendingStep.input = this._getInFlightMessages(session);
+        pendingStep.output = response.messages;
+      };
+
       try {
         // Delegate generation loop with full retry logic to orchestrator.
         // Returns a result (text, stepCount), whether fallback is needed,
@@ -741,7 +750,7 @@ export class MainAgent extends BaseAgentBase {
          async (input: { messages: ModelMessage[]; abortSignal: AbortSignal }): Promise<IGenerateCallOutput> => {
            const report = webRun.getStore();
            if (report) {
-             const stream = await activeAgent.stream(input);
+             const stream = await activeAgent.stream({ ...input, onStepEnd });
              const emit = webStream(report);
              for await (const part of stream.fullStream) {
                if (part.type === "error") throw part.error;
@@ -755,6 +764,7 @@ export class MainAgent extends BaseAgentBase {
                      usage: await stream.usage, response:{messages:(await stream.response).messages}};
            }
            const response = await activeAgent.generate({
+             onStepEnd,
              messages: input.messages,
              abortSignal: input.abortSignal,
            });
@@ -858,17 +868,28 @@ export class MainAgent extends BaseAgentBase {
           prepareStepCompactedMessages = null;
         }
       } catch (error: unknown) {
-        if (error instanceof Error && error.name === "AbortError") {
+        if (abortController.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
           session.abortController = null;
           if (session.isSteeringAbort) {
             session.isSteeringAbort = false;
             this._resetDuplicateLoopEscalation(chatId);
             continueAfterSteeringAbort = true;
           } else {
-            // Drop the store on the clean stop path (see throw-path note below).
+            const snapshot = this._getInFlightMessages(session);
             session.inFlightMessages = null;
             this._currentVariableStore = null;
-            return { text: "Operation was stopped.", stepsCount: 0 };
+            // Shutdown saves independently. A cleared chat must stay cleared.
+            if (snapshot && !session.terminateCurrentRun && this._sessions.get(chatId) === session) {
+              const reason = abortController.signal.aborted ? "The user cancelled this task." : "This task was interrupted.";
+              const completed = snapshot === pendingStep.input ? pendingStep.output : [];
+              session.messages = [...snapshot, ...completed, {
+                role: "assistant",
+                content: reason + " Completed actions may still be in effect. Do not resume without a new request. Verify the current state before reporting success.",
+              }];
+              await this._saveSessionAsync(chatId);
+              await flushBlackboardAsync(chatId);
+            }
+            return { text: "Operation was stopped.", stepsCount: session.totalSteps };
           }
         } else if (error instanceof DuplicateToolLoopHardStopError) {
           this._logger.warn("Duplicate tool loop hard stop triggered", {

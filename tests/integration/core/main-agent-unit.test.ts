@@ -3,6 +3,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 
+import { tool } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
+import { z } from "zod";
+import * as toolAssembly from "../../../src/agent/tool-assembly.js";
+import { loadSessionAsync } from "../../../src/agent/session-manager.js";
 import { MainAgent } from "../../../src/agent/main-agent.js";
 import {
   DuplicateToolLoopHardStopError,
@@ -205,6 +210,58 @@ describe("MainAgent unit", () => {
     // Assert — still only one session entry
     expect(sessions.size).toBe(1);
   });
+
+  it.each(["before first tool", "during tool", "after tool"])(
+    "preserves a stopped turn exactly once on disk and in the next prompt (%s)",
+    async (timing) => {
+      await initializeServicesAsync();
+      const agent = MainAgent.getInstance();
+      const chatId = "cancel-test";
+      const edit = vi.fn(async () => {
+        if (timing === "during tool") agent.stopChat(chatId);
+        return "edited, validation pending";
+      });
+      const tools = vi.spyOn(toolAssembly, "assembleToolsForChat").mockResolvedValue({
+        edit: tool({ inputSchema: z.object({}), execute: edit }),
+      });
+      let checkingStatus = false;
+      let nextPrompt = "";
+      const model = new MockLanguageModelV4({ doGenerate: async ({ prompt, abortSignal }) => {
+        if (checkingStatus) nextPrompt = JSON.stringify(prompt);
+        if (!checkingStatus && (timing === "before first tool" || prompt.some(m => m.role === "tool"))) {
+          agent.stopChat(chatId);
+          abortSignal?.throwIfAborted();
+        }
+        return {
+          content: checkingStatus ? [{ type: "text" as const, text: "Status only" }]
+            : [{ type: "tool-call" as const, toolName: "edit", toolCallId: "edit-1", input: "{}" }],
+          finishReason: checkingStatus ? { unified: "stop" as const, raw: "stop" }
+            : { unified: "tool-calls" as const, raw: "tool_calls" },
+          usage: { inputTokens: { total: 200 }, outputTokens: { total: 10 } }, warnings: [],
+        };
+      } });
+      const provider = vi.spyOn(AiProviderService.getInstance(), "getModel").mockReturnValue(model);
+      try {
+        await agent.initializeForChatAsync(chatId, messageSender, photoSender);
+        const stopped = await agent.processMessageForChatAsync(chatId, "edit config");
+        expect(stopped.text).toBe("Operation was stopped.");
+        const saved = await loadSessionAsync(chatId);
+        expect(saved?.messages.map(m => m.role)).toEqual(timing === "before first tool"
+          ? ["user", "assistant"] : ["user", "assistant", "tool", "assistant"]);
+        expect(saved?.messages.at(-1)?.content).toContain("cancelled");
+        checkingStatus = true;
+        await agent.processMessageForChatAsync(chatId, "what happened?");
+        expect(nextPrompt).toContain("cancelled");
+        expect(nextPrompt).toContain("what happened?");
+        const edits = timing === "before first tool" ? 0 : 1;
+        expect(edit).toHaveBeenCalledTimes(edits);
+        expect(nextPrompt.match(/edited, validation pending/g) ?? []).toHaveLength(edits);
+      } finally {
+        provider.mockRestore();
+        tools.mockRestore();
+      }
+    },
+  );
 
   it("should continue run after steering abort instead of returning stopped", async () => {
     await initializeServicesAsync();
