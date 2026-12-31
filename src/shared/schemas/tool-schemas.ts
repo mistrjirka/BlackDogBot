@@ -262,6 +262,9 @@ export const getSkillFileToolOutputSchema = z.object({
 export const CRON_VALID_TOOL_NAMES = [
   "think",
   "run_cmd",
+  "ssh_run",
+  "ssh_edit",
+  "ssh_copy",
   "run_cmd_input",
   "get_cmd_status",
   "get_cmd_output",

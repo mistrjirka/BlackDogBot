@@ -26,7 +26,7 @@ describe("chat vs cron tool-capability parity", () => {
     vi.spyOn(ChannelRegistryService.getInstance(), "getPermission").mockReturnValue("full");
     const built = await assembleToolsForChat("tool-audit-test", sender, new FileReadTracker());
     const cronCore = createAgentBaseToolSet(sender, new FileReadTracker());
-    for (const name of pty) {
+    for (const name of [...pty, "ssh_run", "ssh_edit", "ssh_copy"]) {
       expect(built[name], name).toBeDefined();
       expect(built[name].inputSchema).toBe(cronCore[name].inputSchema);
     }
@@ -54,7 +54,7 @@ describe("chat vs cron tool-capability parity", () => {
     const built = await assembleToolsForChat("tool-audit-read-only", sender, new FileReadTracker());
     expect(built.get_cmd_status).toBeDefined();
     expect(built.get_cmd_output).toBeDefined();
-    for (const name of ["run_cmd", "run_cmd_input", "wait_for_cmd", "stop_cmd",
+    for (const name of ["ssh_run", "ssh_edit", "ssh_copy", "run_cmd", "run_cmd_input", "wait_for_cmd", "stop_cmd",
       "process", "apply_patch", "schedule_create", "schedule_edit", "write_file"]) {
       expect(built[name], name).toBeUndefined();
     }
@@ -62,7 +62,7 @@ describe("chat vs cron tool-capability parity", () => {
 
   it("retains cron's dedicated PTY tools while chat scheduling operations are merged", () => {
     const core = createAgentBaseToolSet(sender, new FileReadTracker());
-    for (const name of pty) expect(core[name], name).toBeDefined();
+    for (const name of [...pty, "ssh_run", "ssh_edit", "ssh_copy"]) expect(core[name], name).toBeDefined();
   });
 
   it("merged scheduling schemas represent every legacy parameter", () => {

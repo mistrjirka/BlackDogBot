@@ -54,6 +54,7 @@ import { attachDelegateAgentTool } from "./delegate-agent.js";
 import type { SubStepBuffer } from "../shared/substep-shared.js";
 import { canonicalToolCatalog, conciseToolDescriptions } from "./tool-descriptions.js";
 import { scheduleCreateTool, scheduleEditTool } from "../tools/merged-tools.tool.js";
+import { sshRunTool, sshEditTool, sshCopyTool } from "../tools/ssh.tool.js";
 import { applyPatchTool } from "../tools/apply-patch.tool.js";
 import type { IFileReadTracker } from "../utils/file-tools-helper.js";
 import type { MessagePlatform } from "../shared/types/messaging.types.js";
@@ -149,6 +150,9 @@ export function createAgentBaseToolSet(
   return {
     think: thinkTool,
     run_cmd: runCmdTool,
+    ssh_run: sshRunTool,
+    ssh_edit: sshEditTool,
+    ssh_copy: sshCopyTool,
     run_cmd_input: runCmdInputTool,
     get_cmd_status: getCmdStatusTool,
     get_cmd_output: getCmdOutputTool,

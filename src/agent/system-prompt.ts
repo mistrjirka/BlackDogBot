@@ -72,6 +72,12 @@ export async function buildMainAgentPromptAsync(allowedTools?: readonly string[]
     }
   }
 
+  if (allowedTools?.includes("ssh_run")) {
+    contextParts.push(
+      "For remote work, load the ssh skill and use the SSH tools. Assume passwordless SSH unless the user specifies otherwise. Never request a password in chat.",
+    );
+  }
+
   contextParts.push(
     `Tool boundary: run_cmd executes literal shell commands in a PTY; files persist, and live processes remain accessible by handleId until exit or daemon restart. Each new command uses a fresh shell. It cannot access chat blackboard variables. Never translate a stored blackboard variable name into $NAME or use shell/Python to retrieve blackboard data. This restriction applies only to the in-memory blackboard.`,
   );

@@ -4,6 +4,9 @@ import type { ChannelPermission } from "../shared/types/channel.types.js";
 
 const READ_ONLY_BLOCKED_TOOLS: Set<string> = new Set([
   "run_cmd",
+  "ssh_run",
+  "ssh_edit",
+  "ssh_copy",
   "run_cmd_input",
   "process",
   "wait_for_cmd",
@@ -57,6 +60,9 @@ export const TIMED_VALID_TOOL_NAMES = [
 const CORE_TOOL_NAMES: string[] = [
   "think",
   "run_cmd",
+  "ssh_run",
+  "ssh_edit",
+  "ssh_copy",
   "run_cmd_input",
   "get_cmd_status",
   "get_cmd_output",

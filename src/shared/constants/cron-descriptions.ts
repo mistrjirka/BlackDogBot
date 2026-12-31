@@ -15,6 +15,10 @@ export const CRON_TOOL_DESCRIPTIONS: Record<string, string> = {
     "Args: thought (string, required — your reasoning process). " +
     "No validation beyond required argument; no error conditions possible.",
 
+  ssh_run: "Run a script on an authorized SSH host or container using passwordless access by default.",
+  ssh_edit: "Preview or apply a single exact text replacement on an SSH host or container.",
+  ssh_copy: "Copy a file or directory via SSH, including between remote hosts.",
+
   run_cmd:
     "Run a shell command inside a PTY terminal. Terminal stdout/stderr are combined in stdout; stderr contains only PTY wrapper errors. " +
     "Foreground waits for completion or a recognizable input prompt; background immediately provides a handleId. " +

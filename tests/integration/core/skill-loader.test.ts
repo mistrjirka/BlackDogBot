@@ -11,7 +11,7 @@ import { LoggerService } from "../../../src/services/logger.service.js";
 import type { ISkill } from "../../../src/shared/types/index.js";
 
 
-const bundled = ["coding-workflow", "container-maintenance", "mcp-management", "news-digest", "safe-self-development", "scheduled-tasks", "web-research", "x-research"];
+const bundled = ["coding-workflow", "container-maintenance", "mcp-management", "news-digest", "safe-self-development", "scheduled-tasks", "ssh", "web-research", "x-research"];
 
 let tempDir: string;
 let originalHome: string;
