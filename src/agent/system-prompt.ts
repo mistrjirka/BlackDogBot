@@ -73,12 +73,6 @@ export async function buildMainAgentPromptAsync(allowedTools?: readonly string[]
     }
   }
 
-  if (allowedTools?.includes("ssh_run")) {
-    contextParts.push(
-      "For remote work, load the ssh skill and use the SSH tools. Assume passwordless SSH unless the user specifies otherwise. Never request a password in chat.",
-    );
-  }
-
   contextParts.push(
     `Tool boundary: run_cmd executes literal shell commands in a PTY; files persist, and live processes remain accessible by handleId until exit or daemon restart. Each new command uses a fresh shell. It cannot access chat blackboard variables. Never translate a stored blackboard variable name into $NAME or use shell/Python to retrieve blackboard data. This restriction applies only to the in-memory blackboard.`,
   );
@@ -137,6 +131,12 @@ export async function buildMainAgentPromptAsync(allowedTools?: readonly string[]
   } else {
     contextParts.push(
       "Vision capability: disabled. Do NOT attempt image analysis, do NOT use read_file for image interpretation, and clearly refuse image-analysis requests until a vision-capable model is active.",
+    );
+  }
+
+  if (allowedTools?.includes("ssh_run")) {
+    contextParts.push(
+      'When the user names a remote host, first call load_skill({"skillName":"ssh"}). Pass the supplied host directly to ssh_run (commands), ssh_edit (preview edits) or ssh_copy (transfers). Use the container field for remote Docker. Do not look for the file locally or enumerate local SSH files first. Assume passwordless SSH unless the user specifies otherwise. Never request a password in chat.',
     );
   }
 

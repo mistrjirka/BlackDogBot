@@ -141,6 +141,14 @@ describe("MainAgent unit", () => {
     expect(prompt).toContain("project .agents/skills");
   });
 
+  it("instructs SSH-capable chats to assume passwordless access", async () => {
+    await initializeServicesAsync();
+    const prompt = await buildMainAgentPromptAsync(["ssh_run", "load_skill"]);
+    expect(prompt).toContain('load_skill({"skillName":"ssh"})');
+    expect(prompt).toContain("Assume passwordless SSH");
+    expect(await buildMainAgentPromptAsync(["read_file"])).not.toContain("Assume passwordless SSH");
+  });
+
   it("shows ready skill names and short descriptions to chat without reading instructions", async () => {
     await initializeServicesAsync();
     await SkillLoaderService.getInstance().loadAllSkillsAsync();

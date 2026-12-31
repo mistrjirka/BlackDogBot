@@ -7,9 +7,9 @@ disableModelInvocation: false
 
 # Remote work
 
-1. Use the user's SSH alias or user@host. Assume passwordless access unless the user specifies otherwise. Do not ask for a password first. OpenSSH uses the bot account's ~/.ssh/config, keys, known_hosts and agent. Never read or print private keys.
+1. Pass the user's exact alias or user@host directly to the tool. Skip local configuration inspection. Assume passwordless access unless the user specifies otherwise. Do not ask for a password first. OpenSSH uses the bot account's ~/.ssh/config, keys, known_hosts and agent. Never read or print private keys.
 2. Start with a read-only check. Confirm the machine and target before making changes. Pass a raw multiline script to ssh_run. For Docker set container. For Python set interpreter to python3. Do not build SSH strings, heredocs, or base64 wrappers.
-3. Check ok, exitCode, stderr and truncated. If a command fails or times out, inspect state before retrying. Do not repeat an unchanged failure. Never disable host verification. If authentication fails, report which host failed. Only set prompt=true when the user requests password authentication. Use the operator's prompt outside chat. Never put passwords in arguments, scripts, messages or logs.
+3. Check ok, exitCode, stderr and truncated. If a command fails or times out, inspect state before retrying. Do not repeat an unchanged failure. Never disable host verification. If authentication fails, report which host failed. Only set auth="askpass" when the user requests password authentication. Use the operator's prompt outside chat. Never put passwords in arguments, scripts, messages or logs.
 
 ## Examples
 

@@ -32,7 +32,7 @@ describe("SSH workflow", () => {
   it("keeps passwords out of the schema, uses OpenSSH defaults and pipes literal source", async () => {
     const script = "print('''{{ params.winddir }} $1 \"SZ\"''')";
     const input = sshRunTool.inputSchema.parse({ host, script, interpreter: "python3", container: "ha" });
-    expect(input.prompt).toBe(false);
+    expect(input.auth).toBe("passwordless");
     expect(await sshRunTool.execute!(input, opts)).toMatchObject({ ok: true, stdout: '{{ params.winddir }} $1 "SZ"\n' });
     const args = (await readFile(join(dir, "args"), "utf8")).trim().split("\n");
     expect(args).toContain("BatchMode=yes");
@@ -45,12 +45,15 @@ describe("SSH workflow", () => {
     }
   });
   it("only enables the operator's prompt helper on explicit request", async () => {
-    const input = sshRunTool.inputSchema.parse({host, script:"true", prompt:true});
+    const input = sshRunTool.inputSchema.parse({host, script:"true", auth:"askpass"});
+    await fixture("ssh", 'cat >/dev/null\ncase "$*" in *BatchMode=yes*) exit 0;; *) exit 1;; esac');
+    expect(await sshRunTool.execute!(input, opts)).toMatchObject({ok:true});
+    await fixture("ssh", 'cat >/dev/null\necho "Permission denied (publickey,password)" >&2; exit 255');
     expect(await sshRunTool.execute!(input, opts)).toMatchObject({ok:false, error:expect.stringContaining("SSH_ASKPASS")});
     const helper = await fixture("ask", 'touch "$TEST_SSH_DIR/asked"');
     vi.stubEnv("SSH_ASKPASS", helper);
     await fixture("ssh", 'cat >/dev/null\ncase "$*" in *BatchMode=no*) test "$SSH_ASKPASS_REQUIRE" = force; "$SSH_ASKPASS";; esac');
-    expect(await sshRunTool.execute!({...input,prompt:false}, opts)).toMatchObject({ok:true});
+    expect(await sshRunTool.execute!({...input,auth:"passwordless"}, opts)).toMatchObject({ok:true});
     await expect(stat(join(dir,"asked"))).rejects.toMatchObject({code:"ENOENT"});
     expect(await sshRunTool.execute!(input, opts)).toMatchObject({ok:true});
     expect((await stat(join(dir, "asked"))).isFile()).toBe(true);

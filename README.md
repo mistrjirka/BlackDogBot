@@ -74,7 +74,7 @@ The bundled [SSH skill](skills/ssh/SKILL.md) uses OpenSSH on the bot host. Full 
 
 Configure aliases, identity files, jump hosts and ports in the service user's `~/.ssh/config`. Verify host keys before the first run. The tools require trusted hosts and default to passwordless access. Make the SSH agent available to the service if needed.
 
-For interactive authentication, set `SSH_ASKPASS` in the service environment to the absolute path of a trusted password prompt program accessible to the operator. Explicitly request password authentication to enable `prompt=true`. OpenSSH then calls the helper directly. Never include a password in chat, scripts, or tool arguments. Use unattended keys for schedules.
+For interactive authentication, set `SSH_ASKPASS` in the service environment to the absolute path of a trusted password prompt program accessible to the operator. Explicitly request password authentication to enable `auth="askpass"`. OpenSSH then calls the helper directly. Never include a password in chat, scripts, or tool arguments. Use unattended keys for schedules.
 
 ## Operation
 

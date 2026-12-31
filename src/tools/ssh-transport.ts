@@ -7,7 +7,7 @@ export const sshHost = z.string().max(320)
   .regex(/^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*|\[[a-fA-F0-9:]+\])$/)
   .describe("SSH alias or [user@]host. Use ~/.ssh/config for ports and keys.");
 export const sshSettings = {
-  prompt: z.boolean().default(false).describe("Use passwordless SSH unless the user specifically requests a password prompt. Never supply passwords in chat."),
+  auth: z.enum(["passwordless", "askpass"]).default("passwordless").describe("Default passwordless. Only select askpass when the user explicitly requests password authentication."),
   timeoutSeconds: z.number().int().min(1).max(3600).default(90),
 };
 export const destination = {
@@ -16,7 +16,7 @@ export const destination = {
   ...sshSettings,
 };
 export const absolutePath = z.string().max(4096).regex(/^\/[^\0\r\n]+$/).describe("Absolute path");
-type Settings = { prompt: boolean; timeoutSeconds: number };
+type Settings = { auth: "passwordless" | "askpass"; timeoutSeconds: number };
 type Destination = Settings & { host: string; container?: string };
 const limit = 64 * 1024;
 
@@ -28,14 +28,13 @@ export function remoteScript(target: Destination, interpreter: "sh" | "bash" | "
 }
 
 export async function runOpenSSH(program: "ssh" | "scp", args: string[], input: string, settings: Settings, signal?: AbortSignal) {
+  // A missing prompt helper must never block normal key or agent authentication.
+  const askpass = settings.auth === "askpass" && Boolean(process.env.SSH_ASKPASS);
   const options = [
     "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=12",
-    "-o", "NumberOfPasswordPrompts=1", "-o", settings.prompt ? "BatchMode=no" : "BatchMode=yes",
+    "-o", "NumberOfPasswordPrompts=1", "-o", askpass ? "BatchMode=no" : "BatchMode=yes",
   ];
-  const env = { ...process.env, SSH_ASKPASS_REQUIRE: settings.prompt ? "force" : "never" };
-  if (settings.prompt && !process.env.SSH_ASKPASS) {
-    return { ok: false, error: "Set SSH_ASKPASS on the BDB service to a trusted prompt helper. Never send a password in chat." };
-  }
+  const env = { ...process.env, SSH_ASKPASS_REQUIRE: askpass ? "force" : "never" };
   if (signal?.aborted) return { ok: false, error: "Cancelled before starting SSH." };
 
   const child = spawn(program, [...options, ...args], { env, detached: true, stdio: "pipe" });
@@ -63,7 +62,10 @@ export async function runOpenSSH(program: "ssh" | "scp", args: string[], input: 
     const done = new Promise<number | null>(resolve => child.once("close", code => resolve(code)));
     child.stdin.end(input);
     const exitCode = await done;
-    const error = stopped ? "SSH " + stopped + ". Remote changes may have occurred. Check before retrying." : failure;
+    let error = stopped ? "SSH " + stopped + ". Remote changes may have occurred. Check before retrying." : failure;
+    if (!error && settings.auth === "askpass" && !askpass && exitCode !== 0 && /permission denied \(|authentication failed/i.test(stderr)) {
+      error = "Passwordless access failed. Set SSH_ASKPASS on the BDB service to a trusted prompt helper. Never send a password in chat.";
+    }
     return { ok: !error && exitCode === 0, exitCode, stdout, stderr, truncated, error };
   } finally {
     clearTimeout(timer);
