@@ -7,6 +7,11 @@ import {
 } from "../../src/shared/schemas/tool-schemas.js";
 import { scheduleOnceSchema, scheduleIntervalSchema } from "../../src/shared/schemas/cron.schemas.js";
 
+const futureYear = new Date().getFullYear() + 1;
+let leapYear = futureYear;
+while (new Date(leapYear, 1, 29).getMonth() !== 1) leapYear++;
+const nonLeapYear = leapYear + 1;
+
 describe("addOnceToolInputSchema - new split datetime fields", () => {
   it("should reject year in the past (before current year)", () => {
     const currentYear = new Date().getFullYear();
@@ -52,7 +57,7 @@ describe("addOnceToolInputSchema - new split datetime fields", () => {
       instructions: "Do something",
       tools: ["send_message"],
       notifyUser: true,
-      year: 2026,
+      year: futureYear,
       month: 4,
       day: 8,
       hour: 14,
@@ -68,7 +73,7 @@ describe("addOnceToolInputSchema - new split datetime fields", () => {
       instructions: "Do something",
       tools: ["send_message"],
       notifyUser: true,
-      year: 2026,
+      year: futureYear,
       month: 2,
       day: 30,
       hour: 14,
@@ -84,7 +89,7 @@ describe("addOnceToolInputSchema - new split datetime fields", () => {
       instructions: "Do something",
       tools: ["send_message"],
       notifyUser: true,
-      year: 2026,
+      year: futureYear,
       month: 4,
       day: 31,
       hour: 14,
@@ -103,7 +108,7 @@ describe("addOnceToolInputSchema - new split datetime fields", () => {
       instructions: "Do something",
       tools: ["send_message"],
       notifyUser: true,
-      year: 2028, // Known leap year
+      year: leapYear,
       month: 2,
       day: 29,
       hour: 14,
@@ -119,7 +124,7 @@ describe("addOnceToolInputSchema - new split datetime fields", () => {
       instructions: "Do something",
       tools: ["send_message"],
       notifyUser: true,
-      year: 2023,
+      year: nonLeapYear,
       month: 2,
       day: 29,
       hour: 14,
@@ -135,7 +140,7 @@ describe("addOnceToolInputSchema - new split datetime fields", () => {
       instructions: "Do something",
       tools: ["send_message"],
       notifyUser: true,
-      year: 2026,
+      year: futureYear,
       month: 4,
       // missing day, hour, minute
     });
@@ -149,7 +154,7 @@ describe("addOnceToolInputSchema - new split datetime fields", () => {
       instructions: "Do something",
       tools: ["send_message"],
       notifyUser: true,
-      year: 2026,
+      year: futureYear,
       month: 13,
       day: 1,
       hour: 14,
@@ -165,7 +170,7 @@ describe("addOnceToolInputSchema - new split datetime fields", () => {
       instructions: "Do something",
       tools: ["send_message"],
       notifyUser: true,
-      year: 2026,
+      year: futureYear,
       month: 4,
       day: 1,
       hour: 24,
@@ -181,7 +186,7 @@ describe("addOnceToolInputSchema - new split datetime fields", () => {
       instructions: "Do something",
       tools: ["send_message"],
       notifyUser: true,
-      year: 2026,
+      year: futureYear,
       month: 4,
       day: 1,
       hour: 14,
@@ -195,7 +200,7 @@ describe("editOnceToolInputSchema - new split datetime fields", () => {
   it("should accept optional datetime fields for editing", () => {
     const result = editOnceToolInputSchema.safeParse({
       taskId: "abc123",
-      year: 2026,
+      year: futureYear,
       month: 5,
       day: 15,
       hour: 10,
@@ -215,7 +220,7 @@ describe("editOnceToolInputSchema - new split datetime fields", () => {
   it("should reject invalid day when datetime fields provided", () => {
     const result = editOnceToolInputSchema.safeParse({
       taskId: "abc123",
-      year: 2026,
+      year: futureYear,
       month: 2,
       day: 30,
       hour: 10,
@@ -227,7 +232,7 @@ describe("editOnceToolInputSchema - new split datetime fields", () => {
   it("should reject Feb 29 for non-leap year", () => {
     const result = editOnceToolInputSchema.safeParse({
       taskId: "abc123",
-      year: 2023,
+      year: nonLeapYear,
       month: 2,
       day: 29,
       hour: 14,
@@ -472,7 +477,7 @@ describe("messageDedupEnabled field in add/edit schemas", () => {
       instructions: "Do something",
       tools: ["send_message"],
       notifyUser: true,
-      year: 2026,
+      year: futureYear,
       month: 4,
       day: 8,
       hour: 14,
@@ -489,7 +494,7 @@ describe("messageDedupEnabled field in add/edit schemas", () => {
       instructions: "Do something",
       tools: ["send_message"],
       notifyUser: true,
-      year: 2026,
+      year: futureYear,
       month: 4,
       day: 8,
       hour: 14,
@@ -506,7 +511,7 @@ describe("messageDedupEnabled field in add/edit schemas", () => {
       instructions: "Do something",
       tools: ["send_message"],
       notifyUser: true,
-      year: 2026,
+      year: futureYear,
       month: 4,
       day: 8,
       hour: 14,
