@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.6
+
+- Guide the assistant to use `ssh_run` for the first remote host check and follow-up commands, `ssh_edit` for edits and `ssh_copy` for transfers. The local shell description now directs SSH work to these tools.
+- Keep scheduling tests valid across year changes.
+
 ## v0.5.5
 
 - Cancelling a chat keeps completed tool calls and results in history and marks the task as stopped. The next turn can check what changed without automatically resuming.
