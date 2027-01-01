@@ -18,6 +18,13 @@ describe("countRequestBodyTokens", () => {
     resetSingletons();
   });
 
+  it("counts literal special token spellings in retrieved text", () => {
+    const body = JSON.stringify({ messages: [{ role: "tool", content: "Bystřice <|endoftext|> 🌙" }] });
+    const result = countRequestBodyTokens(body);
+    expect(result.messages).toBeGreaterThan(15);
+    expect(result.total).toBeGreaterThan(0);
+  });
+
   it("should return all zeros for empty body", () => {
     const emptyBody: string = JSON.stringify({});
     const breakdown: IRequestTokenBreakdown = countRequestBodyTokens(emptyBody);

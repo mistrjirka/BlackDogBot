@@ -161,5 +161,8 @@ export function scheduledPrompt(base: string, task: IScheduledTask, run: Schedul
   const aliases = task.tools.some(name => name === "send_message" || name === "get_previous_message")
     ? "Older instructions to send a message refer to finish_task. Read past deliveries with get_run_history."
     : "";
-  return [base, run.changesOnly ? changeExample : "", aliases, monitoringDefaults(task.schedule.type), policy, novelty].filter(Boolean).join("\n\n");
+  const research = `Use enough evidence to answer the task. When the requested scope is covered, call finish_task directly. Keep the private checkpoint brief.
+Before another call, check what new evidence it would add. If repeated slices yield no new facts, change approach or report the remaining gap according to the task.
+For tables, check headers, units and what each row represents before comparing periods.`;
+  return [base, research, run.changesOnly ? changeExample : "", aliases, monitoringDefaults(task.schedule.type), policy, novelty].filter(Boolean).join("\n\n");
 }

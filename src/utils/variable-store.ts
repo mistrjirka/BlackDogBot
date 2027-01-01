@@ -5,7 +5,9 @@ import {
   CAPTURE_THRESHOLD_CHARS,
   INSPECT_VARIABLE_DEFAULT_CHARS,
   PREVIEW_MAX_CHARS,
+  TABLE_PREVIEW_CHARS,
 } from "../shared/limits.js";
+import { tablePreview } from "./table-preview.js";
 import { linkSafeEnd, shortenForDisplay } from "./text-window.js";
 import { toWellFormedText } from "./unicode.js";
 
@@ -554,6 +556,14 @@ export function wrapToolSetWithVariables(
           try { payload = JSON.parse(combined); } catch { /* ordinary text */ }
         }
         const stub = store.maybeCapture(toolName, payload, true, sourceUrl);
+        if (toolName === "mcp.searxng.web_url_read" && typeof payload === "string" &&
+            _isPlainObject(stub) && stub.previewOnly && TABLE_PREVIEW_CHARS > 0) {
+          const rows = tablePreview(payload, TABLE_PREVIEW_CHARS);
+          if (rows) stub.tablePreview = {
+            note: "Pipe-separated rows in source order. Preview may be partial. … marks an omitted cell. Original text and offsets are unchanged.",
+            rows,
+          };
+        }
         return { type: "content" as const, value: [
           { type: "text" as const, text: JSON.stringify(search ? searchPreview(payload, stub) : stub) },
           ...extra,

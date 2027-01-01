@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { getEncoding } from "js-tiktoken";
+import { get_encoding } from "tiktoken";
 import { ConsoleColor } from "../utils/console-color.js";
 
 //#region Types
@@ -58,7 +58,7 @@ export class StatusService {
   private _chatContexts: Map<string, { tokens: number; window: number }> = new Map();
   private _chatCompactions: Map<string, ICompactionEvent> = new Map();
   private _inFlightCount: number = 0;
-  private _encoder: ReturnType<typeof getEncoding> | null = null;
+  private _encoder: ReturnType<typeof get_encoding> | null = null;
   private _spinnerIndex: number = 0;
   private _spinnerInterval: NodeJS.Timeout | null = null;
   private _cliEnabled: boolean = false;
@@ -72,7 +72,7 @@ export class StatusService {
   private constructor() {
     // Initialize tiktoken with cl100k_base encoding (used by GPT-4, Claude, etc.)
     try {
-      this._encoder = getEncoding("cl100k_base");
+      this._encoder = get_encoding("cl100k_base");
     } catch (error) {
       console.warn("Failed to initialize tiktoken encoder, using fallback:", error);
     }
@@ -107,7 +107,7 @@ export class StatusService {
     }
 
     try {
-      return this._encoder.encode(text).length;
+      return this._encoder.encode_ordinary(text).length;
     } catch {
       return Math.ceil(text.length / 4);
     }

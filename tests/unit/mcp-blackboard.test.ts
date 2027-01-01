@@ -124,6 +124,22 @@ describe("MCP tool failures keep unambiguous result status", () => {
 
 describe("source page limits", () => {
   const page = (text: string) => wrapMcp(text, false, "mcp.searxng.web_url_read");
+  it("shows compact table rows with context and keeps the original page intact", () => {
+    const raw = ["x".repeat(5000), "# Local hours", "| hour | low | high |", "|:--|--:|--|",
+      "|   0   |  42  |  |", "|  1  |  12  | " + "x".repeat(150) + " |"].join("\n");
+    const { convert, store } = page(raw);
+    const stub = JSON.parse(convert({}).value[0].text!);
+    expect(stub.tablePreview.rows).toBe("# Local hours\nhour|low|high\n0|42|\n1|12|…");
+    expect(store.get(stub.variable)).toBe(raw);
+    expect(stub.readNextWith.arguments.offset).toBe(stub.preview.length);
+  });
+  it("omits malformed rows and limits the preview to complete rows", () => {
+    const raw = "| A | B |\n|---|---|\n" + "| a | b |\n".repeat(5000) + "| incomplete |";
+    const stub = JSON.parse(page(raw).convert({}).value[0].text!);
+    expect(stub.tablePreview.rows.length).toBeLessThanOrEqual(12000);
+    expect(stub.tablePreview.rows).toMatch(/^A\|B(\na\|b)+$/);
+    expect(JSON.parse(page("x".repeat(5000) + "\n| one | two |").convert({}).value[0].text!).tablePreview).toBeUndefined();
+  });
   it("separates saved preview offsets from source offsets", () => {
     const { convert, store } = page("a".repeat(4000));
     const { value } = convert({ maxLength: 4000, startChar: 2000 });

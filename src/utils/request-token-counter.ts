@@ -1,6 +1,6 @@
 import { LoggerService } from "../services/logger.service.js";
 import { z } from "zod";
-import { encodingForModel } from "js-tiktoken";
+import { get_encoding, type Tiktoken } from "tiktoken";
 import { estimateImageTokensFromPart, isImageContentPart } from "./image-token-estimator.js";
 
 //#region Types
@@ -20,7 +20,7 @@ export interface IRequestTokenBreakdown {
 
 //#region Data members
 
-let _encoder: ReturnType<typeof encodingForModel> | null = null;
+let _encoder: Tiktoken | null = null;
 
 //#endregion Data members
 
@@ -39,10 +39,10 @@ export function countRequestBodyTokens(requestBody: string): IRequestTokenBreakd
 
     const imageTokens = _sumImageTokenEstimates(messages);
     const messagesTokens = countMessagesTokens(messages);
-    const toolsTokens = tools.length > 0 ? _countTextTokens(JSON.stringify(tools)) : 0;
-    const systemTokens = system ? _countTextTokens(system) : 0;
+    const toolsTokens = tools.length > 0 ? countTextTokens(JSON.stringify(tools)) : 0;
+    const systemTokens = system ? countTextTokens(system) : 0;
 
-    const total = _countTextTokens(sanitizedBody) + imageTokens;
+    const total = countTextTokens(sanitizedBody) + imageTokens;
     const overhead = total - messagesTokens - imageTokens - toolsTokens - systemTokens;
 
     return {
@@ -75,21 +75,10 @@ export function countRequestBodyTokens(requestBody: string): IRequestTokenBreakd
 
 //#region Private Functions
 
-function _getEncoder(): ReturnType<typeof encodingForModel> {
-  if (!_encoder) {
-    _encoder = encodingForModel("gpt-4o");
-  }
-
-  return _encoder;
-}
-
-/** Shared tiktoken encoder for gpt-4o. Cached after first call. */
-export function getSharedEncoder(): ReturnType<typeof encodingForModel> {
-  return _getEncoder();
-}
-
-function _countTextTokens(text: string): number {
-  return _getEncoder().encode(text).length;
+/** Reuse one WASM encoder for request counts. Treat special-token spellings in web text as ordinary input. */
+export function countTextTokens(text: string): number {
+  _encoder ??= get_encoding("o200k_base");
+  return _encoder.encode_ordinary(text).length;
 }
 
 /** Count raw text using a local llama.cpp model without generating a completion. */
@@ -116,21 +105,21 @@ export function countMessagesTokens(messages: unknown[]): number {
     total += 15;
 
     if (typeof m.content === "string") {
-      total += _countTextTokens(m.content);
+      total += countTextTokens(m.content);
     } else if (Array.isArray(m.content)) {
       total += _countMessageArrayContentTokens(m.content);
     }
 
     if (m.tool_calls && Array.isArray(m.tool_calls)) {
-      total += _countTextTokens(JSON.stringify(m.tool_calls));
+      total += countTextTokens(JSON.stringify(m.tool_calls));
     }
 
     if (m.tool_call_id && typeof m.tool_call_id === "string") {
-      total += _countTextTokens(m.tool_call_id);
+      total += countTextTokens(m.tool_call_id);
     }
 
     if (m.name && typeof m.name === "string") {
-      total += _countTextTokens(m.name);
+      total += countTextTokens(m.name);
     }
 
     if (typeof m._imageTokenEstimateTotal === "number" && Number.isFinite(m._imageTokenEstimateTotal)) {
@@ -192,7 +181,7 @@ function _countMessageArrayContentTokens(contentParts: unknown[]): number {
 
   for (const part of contentParts) {
     if (typeof part === "string") {
-      total += _countTextTokens(part);
+      total += countTextTokens(part);
       continue;
     }
 
@@ -207,7 +196,7 @@ function _countMessageArrayContentTokens(contentParts: unknown[]): number {
     }
 
     if (typeof candidate.text === "string") {
-      total += _countTextTokens(candidate.text);
+      total += countTextTokens(candidate.text);
       continue;
     }
 
@@ -215,7 +204,7 @@ function _countMessageArrayContentTokens(contentParts: unknown[]): number {
       const toolCallId: string = typeof candidate.toolCallId === "string" ? candidate.toolCallId : "";
       const toolName: string = typeof candidate.toolName === "string" ? candidate.toolName : "";
       const args: unknown = "args" in candidate ? candidate.args : ("input" in candidate ? candidate.input : null);
-      total += _countTextTokens(JSON.stringify({ toolCallId, toolName, args }));
+      total += countTextTokens(JSON.stringify({ toolCallId, toolName, args }));
       continue;
     }
 
@@ -223,11 +212,11 @@ function _countMessageArrayContentTokens(contentParts: unknown[]): number {
       const result: unknown = "result" in candidate
         ? candidate.result
         : ("output" in candidate ? candidate.output : null);
-      total += _countTextTokens(typeof result === "string" ? result : JSON.stringify(result ?? null));
+      total += countTextTokens(typeof result === "string" ? result : JSON.stringify(result ?? null));
       continue;
     }
 
-    total += _countTextTokens(JSON.stringify(candidate));
+    total += countTextTokens(JSON.stringify(candidate));
   }
 
   return total;

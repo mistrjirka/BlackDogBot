@@ -55,7 +55,7 @@ export function buildWebResearchRoutingInstruction(toolNames: readonly string[])
   if (close && open) instructions.push(`When finished, call ${close} for sessions you opened.`);
   instructions.push("Pages may return plain text or Markdown rather than HTML/DOM. HTTP 200 alone does not guarantee readable content. If a bot challenge persists, stop retrying that route and record the gap.");
   if (available.has("inspect_variable") && available.has("run_code")) {
-    instructions.push("Use inspect_variable or run_code to inspect full records and recover complete links. Check later updates beyond the preview. A saved result covers only the requested part of a page.");
+    instructions.push("Use relevant fields in the preview directly. tablePreview shows compact source rows with nearby context. When information is missing, use inspect_variable or filter the saved value in one run_code pass. Avoid paging through menus or padding. Check full URLs in the saved source before quoting them. Check beyond the preview when coverage matters.");
   }
   instructions.push("Check the passage supporting each claim. A menu, login page or failed fetch supplies no article evidence. If relying on search snippets, label them as such. Never present snippets as verified reporting or complete a cut-off quotation.");
   if (available.has("run_cmd")) instructions.push("Use run_cmd with curl or wget only as a last resort.");

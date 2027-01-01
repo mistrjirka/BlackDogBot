@@ -1,7 +1,8 @@
+import { TaskProgress } from "../utils/task-progress.js";
 import { tool } from "ai";
 import { z } from "zod";
 import { SchedulerService } from "../services/scheduler.service.js";
-import type { IToolCallTrace, ITraceCollector } from "../shared/types/cron.types.js";
+import type { IToolCallTrace } from "../shared/types/cron.types.js";
 import { getRunTimedExecutor } from "../executors/run-timed-port.js";
 import { LoggerService } from "../services/logger.service.js";
 import { summarizeJson } from "../utils/json-summarize.js";
@@ -29,22 +30,6 @@ interface IRunTimedResult {
 }
 
 //#endregion Interfaces
-
-//#region Trace Collector
-
-class SimpleTraceCollector implements ITraceCollector {
-  private _traces: IToolCallTrace[] = [];
-
-  public addTrace(trace: IToolCallTrace): void {
-    this._traces.push(trace);
-  }
-
-  public getTraces(): IToolCallTrace[] {
-    return this._traces;
-  }
-}
-
-//#endregion Trace Collector
 
 //#region Tool
 
@@ -92,7 +77,6 @@ export const runTimedTool = tool({
           };
         }
 
-        const traceCollector = new SimpleTraceCollector();
         const sentMessages: ISentMessage[] = [];
         let messageSender: ScheduledSender;
 
@@ -125,13 +109,9 @@ export const runTimedTool = tool({
           };
         }
 
-        const result = await getRunTimedExecutor()(
-          task,
-          messageSender,
-          { dryRun: !input.sendToUser, traceCollector },
+        const { result, traces } = await TaskProgress.collect(traceCollector =>
+          getRunTimedExecutor()(task, messageSender, { dryRun: !input.sendToUser, traceCollector }),
         );
-
-        const traces = traceCollector.getTraces();
         const sendMode = input.sendToUser === true;
         const markdown = formatResultMarkdown(
           task.name,

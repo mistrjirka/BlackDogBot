@@ -1,14 +1,9 @@
 import { type ModelMessage, type Tool, type ToolSet } from "ai";
-import { encodingForModel } from "js-tiktoken";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 
-import { countMessagesTokens, countRequestBodyTokens, getSharedEncoder } from "./request-token-counter.js";
+import { countMessagesTokens, countRequestBodyTokens, countTextTokens } from "./request-token-counter.js";
 import { estimateImageTokensFromPart, isImageContentPart } from "./image-token-estimator.js";
-
-function getTextEncoder(): ReturnType<typeof encodingForModel> {
-  return getSharedEncoder();
-}
 
 export interface IRequestLikeTokenEstimate {
   breakdown: {
@@ -30,9 +25,7 @@ export interface IRequestLikeByteTokenEstimate {
   toolCount: number;
 }
 
-export function countTextTokens(text: string): number {
-  return getTextEncoder().encode(text).length;
-}
+export { countTextTokens };
 
 export function estimateFixedOverhead(instructions: string, allTools: ToolSet): number {
   let overhead: number = countTextTokens(instructions);

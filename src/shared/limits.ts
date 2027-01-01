@@ -35,6 +35,9 @@ export const PREVIEW_MAX_CHARS: number = readIntEnv(
   50_000,
 );
 
+/** Additional space for tabular data on long web pages. */
+export const TABLE_PREVIEW_CHARS = readIntEnv("BLACKDOGBOT_TABLE_PREVIEW_CHARS", 12_000, 0, 32_000);
+
 /** Maximum model-requested visible output for one run_code call. */
 export const RUN_CODE_MAX_OUTPUT_CHARS: number = readIntEnv(
   "BLACKDOGBOT_RUN_CODE_MAX_OUTPUT_CHARS", 16_000, 500, 16_000,

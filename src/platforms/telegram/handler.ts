@@ -1,3 +1,4 @@
+import { TaskProgress } from "../../utils/task-progress.js";
 import { Bot, Context } from "grammy";
 import { readFile, writeFile, mkdir } from "fs/promises";
 import { existsSync } from "fs";
@@ -182,6 +183,18 @@ export function _parseQueueCommand(text: string): string | null {
 
 function _isSlashCommand(text: string): boolean {
   return /^\/[A-Za-z0-9_]+/.test(text.trim());
+}
+
+function createChatProgress(chatId: string, stepLogs: string[]) {
+  const active = new TaskProgress();
+  return {
+    active,
+    render(status: string): string {
+      const tasks = active.latest().slice(0, 3).map(last =>
+        last ? `Scheduled task · step ${last.step} · ${_escapeTelegramHtml(last.name.slice(0, 80))}` : "Scheduled task starting");
+      return _buildProgressText([status, ...tasks].join("\n"), stepLogs, _buildContextUsageLine(chatId));
+    },
+  };
 }
 
 function createProgressOnStep(
@@ -447,8 +460,8 @@ export class TelegramHandler {
       lastSeenAt: existingCompactionEvent?.at ?? 0,
     };
 
-    const buildProgressText = (status: string): string =>
-      _buildProgressText(status, stepLogs, _buildContextUsageLine(chatId));
+    const progress = createChatProgress(chatId, stepLogs);
+    const buildProgressText = progress.render;
 
     try {
       const incoming: IIncomingMessage = {
@@ -548,6 +561,7 @@ export class TelegramHandler {
             incoming.text,
             pendingImageAttachments.length > 0 ? pendingImageAttachments : undefined,
           ),
+          progress,
           "telegram_message",
         );
 
@@ -1010,10 +1024,11 @@ export class TelegramHandler {
   private async _processWithContextRecoveryAsync(
     chatId: string,
     runAsync: () => Promise<IAgentResult>,
+    progress: ReturnType<typeof createChatProgress>,
     source: "telegram_message" | "merged_queue_text" | "merged_queue_image",
   ): Promise<IAgentResult> {
     try {
-      return await runAsync();
+      return await progress.active.run(runAsync);
     } catch (processingError: unknown) {
       const isContextExceeded: boolean = isContextExceededTelegramError(processingError);
       if (!isContextExceeded) {
@@ -1036,7 +1051,7 @@ export class TelegramHandler {
         source,
       });
 
-      return await runAsync();
+      return await progress.active.run(runAsync);
     }
   }
 
@@ -1056,8 +1071,8 @@ export class TelegramHandler {
       lastSeenAt: existingCompactionEvent?.at ?? 0,
     };
 
-    const buildProgressText = (status: string): string =>
-      _buildProgressText(status, stepLogs, _buildContextUsageLine(chatId));
+    const progress = createChatProgress(chatId, stepLogs);
+    const buildProgressText = progress.render;
 
     const hasAnyImageAttachment: boolean = queuedMessages.some(
       (queuedMessage: IPendingTelegramMessage): boolean => queuedMessage.imageAttachments.length > 0,
@@ -1108,6 +1123,7 @@ export class TelegramHandler {
         const result: IAgentResult = await this._processWithContextRecoveryAsync(
           chatId,
           async (): Promise<IAgentResult> => await this._mainAgent.processMessageForChatAsync(chatId, mergedText),
+          progress,
           "merged_queue_text",
         );
 
@@ -1150,6 +1166,7 @@ export class TelegramHandler {
             queuedMessage.text,
             queuedMessage.imageAttachments.length > 0 ? queuedMessage.imageAttachments : undefined,
           ),
+          progress,
           "merged_queue_image",
         );
 
