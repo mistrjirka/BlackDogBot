@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.8
+
+- Stop Telegram polling when shutdown starts. Late messages can no longer start a job that leaves a permanent “Working…” status during an update.
+- Show the latest scheduled step and tool in the existing Telegram progress message when a chat runs a task.
+- Speed up token counting with WebAssembly and reuse the encoder across requests.
+- Show compact Markdown tables and nearby context from long web pages. The original source stays available for verification. Set `BLACKDOGBOT_TABLE_PREVIEW_CHARS` to 0 to disable the extra preview.
+- Guide scheduled research to use relevant evidence and change approach when repeated excerpts add no information. These instructions add no execution limits.
+
 ## v0.5.7
 
 - Refresh five JSR package checksums and two archive URLs for clean installs. Package versions are unchanged.
