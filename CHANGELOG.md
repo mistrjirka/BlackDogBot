@@ -1,6 +1,8 @@
 # Changelog
 
-## v0.5.6
+## v0.5.7
+
+- Refresh five JSR package checksums and two archive URLs for clean installs. Package versions are unchanged.
 
 - Guide the assistant to use `ssh_run` for the first remote host check and follow-up commands, `ssh_edit` for edits and `ssh_copy` for transfers. The local shell description now directs SSH work to these tools.
 - Keep scheduling tests valid across year changes.
