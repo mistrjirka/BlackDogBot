@@ -33,6 +33,7 @@ describe("stable merged tool interfaces", () => {
     const orig = { run_cmd: { description: "a".repeat(500), inputSchema: {} as never } };
     const changed = conciseToolDescriptions(orig);
     expect(changed.run_cmd.description!.length).toBeLessThan(240);
+    expect(changed.run_cmd.description).toContain("ssh_run");
     expect(changed.run_cmd.inputSchema).toBe(orig.run_cmd.inputSchema);
     expect(orig.run_cmd.description).toHaveLength(500);
     expect(conciseToolDescriptions(orig).run_cmd.description).toBe(changed.run_cmd.description);

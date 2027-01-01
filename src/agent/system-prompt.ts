@@ -136,7 +136,7 @@ export async function buildMainAgentPromptAsync(allowedTools?: readonly string[]
 
   if (allowedTools?.includes("ssh_run")) {
     contextParts.push(
-      'When the user names a remote host, first call load_skill({"skillName":"ssh"}). Pass the supplied host directly to ssh_run (commands), ssh_edit (preview edits) or ssh_copy (transfers). Use the container field for remote Docker. Do not look for the file locally or enumerate local SSH files first. Assume passwordless SSH unless the user specifies otherwise. Never request a password in chat.',
+      'When the user names a remote host, first call load_skill({"skillName":"ssh"}). After loading ssh, use ssh_run for every remote command, ssh_edit for edits and ssh_copy for transfers. Never wrap ssh or scp in run_cmd. Pass the supplied host directly. Use the container field for remote Docker. Do not look for the file locally or enumerate local SSH files first. Assume passwordless SSH unless the user specifies otherwise. Never request a password in chat.',
     );
   }
 

@@ -8,7 +8,7 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   edit_once: "Modify a one-time task's non-instruction fields. Call get_timed first. Changing the description clears run history. Use edit_instructions for its instructions.",
   edit_interval: "Modify a recurring task's non-instruction fields. Call get_timed first. Changing the description clears run history. Use edit_instructions for its instructions.",
   edit_instructions: "First inspect with get_timed and consult the scheduled-tasks skill. Replace the full instructions, preserving unrelated requirements. This clears run history.",
-  run_cmd: "Run in a fresh local shell. Prefer SSH tools for remote hosts. Background mode returns handleId for input, status, output and stop. No blackboard access. Use set -o pipefail to catch pipeline failures.",
+  run_cmd: "Local shell only. Never invoke ssh or scp here. Use ssh_run, ssh_edit or ssh_copy. Background mode returns handleId for input, status, output and stop. No blackboard access. Use set -o pipefail to catch pipeline failures.",
   run_cmd_input: "Write input or a special controlKey to a background PTY handle. Provide exactly one; control keys add no newline. Terminal echo is not proof of consumption.",
   write_file: "Overwrite or create a UTF-8 file. Existing files must first be read with read_file. Relative paths resolve in ~/.blackdogbot/workspace/.",
   append_file: "Append text or create file without requiring prior read. Relative paths resolve in ~/.blackdogbot/workspace/.",

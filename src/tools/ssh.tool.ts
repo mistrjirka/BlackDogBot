@@ -3,7 +3,7 @@ import { z } from "zod";
 import { absolutePath, destination, remoteScript, runOpenSSH, sshHost, sshSettings } from "./ssh-transport.js";
 
 export const sshRunTool = tool({
-  description: "Run a raw script on a remote host or Docker container. Assume passwordless SSH. Do not wrap the script in ssh, docker or a heredoc.",
+  description: "Use for every SSH command, including the first host check. Set host to user@host or alias and script to the raw command. Assume passwordless SSH. Do not wrap the script in ssh, docker or a heredoc.",
   inputSchema: z.object({
     ...destination,
     interpreter: z.enum(["sh", "bash", "python3"]).default("sh"),
