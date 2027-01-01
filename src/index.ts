@@ -434,7 +434,7 @@ async function mainAsync(): Promise<void> {
       })
     : undefined;
 
-  const stopDrain = startUpdateDrain(getBaseDir(), () =>
+  const closeAdmission = startUpdateDrain(getBaseDir(), () =>
     MainAgent.getInstance().hasPendingWork() ||
     (messagingService.hasAdapter("telegram") && TelegramHandler.getInstance().hasPendingWork()) ||
     (config.scheduler.enabled && schedulerService.shouldDeferUpdate()));
@@ -442,7 +442,8 @@ async function mainAsync(): Promise<void> {
   // 11. Graceful shutdown
   const shutdownAsync = async (): Promise<void> => {
     logger.info("Shutdown signal received. Stopping BlackDogBot...");
-    stopDrain();
+    closeAdmission();
+    const pollingStopped = telegramPlatform.stop();
     stopReleaseNotifications?.();
     skillLoaderService.stopWatching();
 
@@ -450,7 +451,7 @@ async function mainAsync(): Promise<void> {
 
     await McpService.getInstance().closeAsync().catch(() => {});
     messagingService.shutdownTelegramOutbox();
-    await telegramPlatform.stop();
+    await pollingStopped;
     await discordPlatform.stop();
 
     if (config.scheduler.enabled) {

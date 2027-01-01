@@ -28,10 +28,32 @@ describe("Guarded update admission", () => {
       vi.advanceTimersByTime(1000);
       expect(isUpdateDraining()).toBe(true);
       expect(JSON.parse(readFileSync(ready, "utf8"))).toEqual({nonce, pid: process.pid});
+      busy = true;
+      vi.advanceTimersByTime(1000);
+      expect(isUpdateDraining()).toBe(true);
       vi.advanceTimersByTime(6000);
       expect(isUpdateDraining()).toBe(false);
     } finally {
       stop();
+      vi.useRealTimers();
+      rmSync(root, {recursive:true, force:true});
+    }
+  });
+
+  it("keeps admission closed for late Telegram updates during teardown", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "bot-shutdown-"));
+    vi.useFakeTimers();
+    const closeAdmission = startUpdateDrain(root, () => false);
+    try {
+      vi.advanceTimersByTime(1000);
+      expect(isUpdateDraining()).toBe(false);
+      closeAdmission();
+      vi.advanceTimersByTime(348);
+      expect(isUpdateDraining()).toBe(true);
+      vi.advanceTimersByTime(5000);
+      expect(isUpdateDraining()).toBe(true);
+    } finally {
+      closeAdmission();
       vi.useRealTimers();
       rmSync(root, {recursive:true, force:true});
     }
