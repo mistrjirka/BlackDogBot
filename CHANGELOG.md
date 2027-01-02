@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.12
+
+- Automatic checkpoints on supported llama.cpp servers keep the chat's reasoning settings by default. This lets the server reuse cached prompt tokens. Set `ai.compactionThinking: false` to opt out.
+- Telegram shows compaction progress in the existing status message every 30 seconds. When available, it shows the percentage read, cached tokens and processing speed, then indicates when the model is writing the summary.
+- Tool steps and timed updates share a single progress edit. Intermediate edits are at least five seconds apart. BDB skips overlapping edits and pauses progress updates when Telegram asks it to wait.
+
 ## v0.5.11
 
 - After a crash or power loss, BDB can reclaim a local runtime lock once it confirms the owner process is gone. It preserves live, foreign, corrupt and migration locks for inspection.
