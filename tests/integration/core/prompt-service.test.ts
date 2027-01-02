@@ -240,6 +240,7 @@ describe("PromptService", () => {
     expect(content).toContain("try another permitted method");
     expect(content).toContain("Only search snippets were available.");
     expect(content).toContain("check the end");
+    expect(content).toContain("For a specific lookup, use the relevant rows");
     expect(content).not.toMatch(/add_interval|create_table|ask for guidance|write_file|ask for confirmation/i);
     expect(content).not.toMatch(/send_message|dispatch policy|novelty check|automatically forwarded/i);
   });

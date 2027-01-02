@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.5.8
+## v0.5.9
 
 - Stop Telegram polling when shutdown starts. Late messages can no longer start a job that leaves a permanent “Working…” status during an update.
 - Show the latest scheduled step and tool in the existing Telegram progress message when a chat runs a task.
