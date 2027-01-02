@@ -10,6 +10,7 @@ import {
   generateObjectWithRetryAsync,
   generateTextWithRetryAsync,
 } from "./llm-retry.js";
+import type { CheckpointProgress } from "./checkpoint-progress.js";
 import type { ISummarizationResult } from "./summarization-compaction.js";
 
 //#region Types
@@ -39,6 +40,8 @@ export interface ICheckpointCompactionOptions {
   structuredMode: ResolvedStructuredOutputMode;
   /** Prefer unconstrained plain-text checkpoints when reasoning may be enabled. */
   preferPlainText?: boolean;
+  inheritAgentProfile?: boolean;
+  progress?: CheckpointProgress;
   /** Whether the active model can consume image/file parts. */
   supportsVision: boolean;
   abortSignal?: AbortSignal;
@@ -126,7 +129,7 @@ export async function compactWithCheckpointAsync(
   let summaryText: string | null = null;
   let structured: boolean = false;
 
-  if (options.structuredMode === "native_json_schema" && !options.preferPlainText) {
+  if (options.structuredMode === "native_json_schema" && !options.preferPlainText && !options.inheritAgentProfile) {
     try {
       const { object } = await generateObjectWithRetryAsync({
         model: options.model,
@@ -160,6 +163,8 @@ export async function compactWithCheckpointAsync(
   if (summaryText === null) {
     try {
       const { text } = await generateTextWithRetryAsync({
+        inheritAgentProfile: options.inheritAgentProfile,
+        progress: options.progress,
         model: options.model,
         messages: [...summaryPrefix, _buildPlainInstructionMessage(preservedUserText, latestHumanSteering)],
         system: options.instructions,

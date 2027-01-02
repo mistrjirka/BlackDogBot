@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { GrammyError } from "grammy";
+import { TaskProgress } from "../../src/utils/task-progress.js";
 import {
+  createChatProgress,
   _buildProgressText,
   _formatProgressCall,
   _startTelegramProgressHeartbeat,
@@ -116,10 +119,52 @@ describe("queue command parsing", () => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("Telegram progress heartbeat", () => {
+  it("samples 10,000 compaction events on the existing timer without extra edits", async () => {
+    vi.useFakeTimers();
+    const editMessageText = vi.fn().mockResolvedValue({});
+    const { active, render } = createChatProgress("chat", []);
+    const other = createChatProgress("other", []);
+    const heartbeat = _startTelegramProgressHeartbeat(42, { editMessageText }, "chat", logger, render);
+    await active.run(() => TaskProgress.compact(async progress => {
+      for (let processed = 1; processed <= 10_000; processed++) {
+        progress!.observe({ prompt_progress: { processed, total: 20_000, cache: 2000, time_ms: 4000 } });
+      }
+      expect(editMessageText).not.toHaveBeenCalled();
+      expect(other.active.currentCheckpoint()).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(editMessageText).toHaveBeenCalledTimes(1);
+      expect(editMessageText.mock.calls[0][2]).toContain("reading 50% · 10,000 / 20,000 tokens · 2,000 cached · 2,000 tok/s");
+      progress!.generating();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(editMessageText).toHaveBeenCalledTimes(2);
+      expect(editMessageText.mock.calls[1][2]).toContain("writing summary · 2,000 cached");
+    }));
+    expect(active.currentCheckpoint()).toBeUndefined();
+    await heartbeat.stop();
+  });
+
+  it("coalesces tool bursts and honors Telegram retry_after across steps and timer ticks", async () => {
+    vi.useFakeTimers();
+    const error = new GrammyError("Too many requests", {
+      ok: false, error_code: 429, description: "rate limited", parameters: { retry_after: 70 },
+    }, "editMessageText", {});
+    const editMessageText = vi.fn().mockRejectedValueOnce(error).mockResolvedValue({});
+    const heartbeat = _startTelegramProgressHeartbeat(42, { editMessageText }, "chat", logger, s => s);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await heartbeat.step();
+    await vi.advanceTimersByTimeAsync(69_999);
+    await heartbeat.step();
+    expect(editMessageText).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    for (let i = 0; i < 100; i++) await heartbeat.step();
+    expect(editMessageText).toHaveBeenCalledTimes(2);
+    await heartbeat.stop();
+  });
+
   it("updates elapsed time during a model call without tool steps", async () => {
     vi.useFakeTimers();
     const editMessageText = vi.fn().mockResolvedValue({});
-    const stop = _startTelegramProgressHeartbeat(
+    const { stop } = _startTelegramProgressHeartbeat(
       42,
       { editMessageText },
       "chat",
@@ -145,8 +190,8 @@ describe("Telegram progress heartbeat", () => {
     vi.useFakeTimers();
     let finishEdit: (() => void) | null = null;
     const editMessageText = vi.fn((): Promise<void> => new Promise((resolve) => { finishEdit = resolve; }));
-    const stop = _startTelegramProgressHeartbeat(42, { editMessageText }, "chat", logger, (status) => status);
-    vi.advanceTimersByTime(30_000);
+    const { stop } = _startTelegramProgressHeartbeat(42, { editMessageText }, "chat", logger, (status) => status);
+    vi.advanceTimersByTime(120_000);
     expect(editMessageText).toHaveBeenCalledTimes(1);
     let finished = false;
     const stopping = stop().then(() => { finished = true; });

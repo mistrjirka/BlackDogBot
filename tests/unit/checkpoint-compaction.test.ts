@@ -94,6 +94,19 @@ describe("compactWithCheckpointAsync", () => {
     vi.clearAllMocks();
   });
 
+  it("keeps the chat profile even when the server supports native JSON", async () => {
+    vi.mocked(llmRetry.generateTextWithRetryAsync).mockResolvedValue({ text: "summary" });
+    await compactWithCheckpointAsync({
+      messages: buildHistory(), model, logger, instructions: "same", tools,
+      activeTools: [], countTokens, structuredMode: "native_json_schema",
+      inheritAgentProfile: true, supportsVision: false, archiveDir: null,
+    });
+    expect(llmRetry.generateObjectWithRetryAsync).not.toHaveBeenCalled();
+    expect(vi.mocked(llmRetry.generateTextWithRetryAsync).mock.calls[0][0]).toMatchObject({
+      inheritAgentProfile: true, retryOptions: { callType: "summarization" }, toolChoice: "none",
+    });
+  });
+
   it("summarizes the prefix with the same instructions/tools and toolChoice none", async () => {
     vi.mocked(llmRetry.generateTextWithRetryAsync).mockResolvedValue({ text: "plain summary" });
 

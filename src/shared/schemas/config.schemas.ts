@@ -137,8 +137,8 @@ const aiConfigSchema = z.object({
     .default(false)
     .describe("When true, structured-output requests disable model thinking (llama.cpp chat_template_kwargs.enable_thinking=false)."),
   compactionThinking: z.boolean()
-    .default(false)
-    .describe("Enable reasoning while summarizing checkpoints. Defaults off: faster and JSON-compatible. If enabled, checkpoint output uses plain text."),
+    .optional()
+    .describe("By default, llama.cpp checkpoints reuse the chat reasoning profile. Set false to request a non-thinking summary or true to prefer a plain-text handoff."),
   generationTimeoutMs: z.number()
     .int()
     .positive()

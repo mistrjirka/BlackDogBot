@@ -1,5 +1,5 @@
 import { TaskProgress } from "../../utils/task-progress.js";
-import { Bot, Context } from "grammy";
+import { Bot, Context, GrammyError } from "grammy";
 import { readFile, writeFile, mkdir } from "fs/promises";
 import { existsSync } from "fs";
 import { dirname } from "path";
@@ -185,26 +185,24 @@ function _isSlashCommand(text: string): boolean {
   return /^\/[A-Za-z0-9_]+/.test(text.trim());
 }
 
-function createChatProgress(chatId: string, stepLogs: string[]) {
+export function createChatProgress(chatId: string, stepLogs: string[]) {
   const active = new TaskProgress();
   return {
     active,
     render(status: string): string {
       const tasks = active.latest().slice(0, 3).map(last =>
         last ? `Scheduled task · step ${last.step} · ${_escapeTelegramHtml(last.name.slice(0, 80))}` : "Scheduled task starting");
+      const checkpoint = active.currentCheckpoint();
+      if (checkpoint) tasks.unshift(checkpoint);
       return _buildProgressText([status, ...tasks].join("\n"), stepLogs, _buildContextUsageLine(chatId));
     },
   };
 }
 
 function createProgressOnStep(
-  progressMsgId: number,
-  editApi: ITelegramEditApi,
   chatId: string,
-  logger: LoggerService,
   stepLogs: string[],
-  buildText: (status: string) => string,
-  source: string,
+  update: () => Promise<void>,
   onStepStarted?: (stepNumber: number, toolCalls: IToolCallSummary[]) => void,
   onStepLogged?: (stepNumber: number, toolCalls: IToolCallSummary[], formatted: string | null) => void,
   compactionState?: { lastSeenAt: number },
@@ -223,7 +221,7 @@ function createProgressOnStep(
       stepLogs.push(workerStepNumber === undefined ? `Step ${stepNumber}: ${formatted}` : `  ${stepNumber}.${workerStepNumber}: ${formatted}`);
     }
     onStepLogged?.(stepNumber, toolCalls, formatted);
-    await _tryEditMessageTextAsync(editApi, logger, chatId, progressMsgId, buildText("⚙️ Working..."), "HTML", source);
+    await update();
   };
 }
 
@@ -236,32 +234,44 @@ export function _startTelegramProgressHeartbeat(
   buildText: (status: string) => string,
   intervalMs: number = 30_000,
   now: () => number = Date.now,
-): () => Promise<void> {
-  const startedAt: number = now();
-  let active: boolean = true;
-  let pendingEdit: Promise<void> | null = null;
-  const timer: ReturnType<typeof setInterval> = setInterval((): void => {
-    // Do not overlap edits. Stop waits for any in-flight edit before the final status.
-    if (!active || pendingEdit) return;
-    const elapsedSeconds: number = Math.max(0, Math.floor((now() - startedAt) / 1000));
-    const minutes: number = Math.floor(elapsedSeconds / 60);
-    const seconds: number = elapsedSeconds % 60;
-    const status: string = `⚙️ Working... (${minutes}m ${seconds}s elapsed)`;
-    pendingEdit = _tryEditMessageTextAsync(
-      editApi, logger, chatId, progressMsgId, buildText(status), "HTML", "progress-heartbeat",
-    ).then((): void => {}).catch((error: unknown): void => {
-      logger.warn("Telegram heartbeat edit failed", {
-        chatId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }).finally((): void => { pendingEdit = null; });
-  }, intervalMs);
-  timer.unref?.();
+) {
+  const startedAt = now();
+  let active = true;
+  let nextEditAt = startedAt;
+  let pendingEdit: Promise<boolean> | undefined;
 
-  return async (): Promise<void> => {
-    active = false;
-    clearInterval(timer);
-    if (pendingEdit) await pendingEdit;
+  // One writer per progress message. Skipped steps remain in the local log.
+  // Never queue a backlog of stale edits or delay the final reply for a timer.
+  const update = async (heartbeat: boolean): Promise<void> => {
+    const time = now();
+    if (!active || pendingEdit || time < nextEditAt) return;
+    nextEditAt = time + 5_000;
+    const elapsed = Math.floor((time - startedAt) / 1000);
+    const status = heartbeat
+      ? `⚙️ Working... (${Math.floor(elapsed / 60)}m ${elapsed % 60}s elapsed)`
+      : "⚙️ Working...";
+    try {
+      pendingEdit = _tryEditMessageTextAsync(
+        editApi, logger, chatId, progressMsgId, buildText(status), "HTML",
+        heartbeat ? "progress-heartbeat" : "progress-step",
+        seconds => { nextEditAt = Math.max(nextEditAt, now() + seconds * 1000); },
+      );
+      await pendingEdit;
+    } catch (error) {
+      logger.warn("Telegram progress edit failed", { chatId, error: extractErrorMessage(error) });
+    } finally {
+      pendingEdit = undefined;
+    }
+  };
+  const timer = setInterval(() => { void update(true); }, intervalMs);
+  timer.unref?.();
+  return {
+    step: () => update(false),
+    async stop(): Promise<void> {
+      active = false;
+      clearInterval(timer);
+      await pendingEdit;
+    },
   };
 }
 
@@ -453,7 +463,7 @@ export class TelegramHandler {
 
     // Progress message state
     let progressMsgId: number | null = null;
-    let stopProgressHeartbeatAsync: (() => Promise<void>) | null = null;
+    let heartbeat: ReturnType<typeof _startTelegramProgressHeartbeat> | undefined;
     const stepLogs: string[] = [];
     const existingCompactionEvent = StatusService.getInstance().getChatCompaction(chatId);
     const compactionState: { lastSeenAt: number } = {
@@ -499,7 +509,7 @@ export class TelegramHandler {
       }
 
       if (progressMsgId !== null) {
-        stopProgressHeartbeatAsync = _startTelegramProgressHeartbeat(
+        heartbeat = _startTelegramProgressHeartbeat(
           progressMsgId, ctx.api, chatId, this._logger, buildProgressText,
         );
       }
@@ -510,15 +520,11 @@ export class TelegramHandler {
       });
 
       const onStepAsync: OnStepCallback | undefined =
-        progressMsgId !== null
+        heartbeat
           ? createProgressOnStep(
-              progressMsgId,
-              ctx.api,
               chatId,
-              this._logger,
               stepLogs,
-              buildProgressText,
-              "progress-step",
+              heartbeat.step,
               (stepNumber: number, toolCalls: IToolCallSummary[]): void => {
                 this._logger.debug("Telegram onStep callback invoked", {
                   chatId, stepNumber, toolCallsCount: toolCalls.length,
@@ -566,7 +572,7 @@ export class TelegramHandler {
         );
 
         // Prevent a slow heartbeat edit from overwriting the final status.
-        await stopProgressHeartbeatAsync?.();
+        await heartbeat?.stop();
 
         // Update progress message to done
         if (progressMsgId !== null) {
@@ -679,7 +685,7 @@ export class TelegramHandler {
         clearInterval(typingInterval);
       }
     } catch (error: unknown) {
-      await stopProgressHeartbeatAsync?.();
+      await heartbeat?.stop();
       // Update progress message to error state
       if (progressMsgId !== null) {
         _appendCompactionIfNew(stepLogs, compactionState, chatId);
@@ -726,7 +732,7 @@ export class TelegramHandler {
         await this._queueTelegramMessageFallbackAsync(chatId, userMessage, "error-reply");
       }
     } finally {
-      await stopProgressHeartbeatAsync?.();
+      await heartbeat?.stop();
       await this._drainQueuedMessagesAsync(chatId);
       this._processing.delete(chatId);
       this._inFlightMessageIdByChat.delete(chatId);
@@ -1064,7 +1070,7 @@ export class TelegramHandler {
     }
 
     let progressMsgId: number | null = null;
-    let stopProgressHeartbeatAsync: (() => Promise<void>) | null = null;
+    let heartbeat: ReturnType<typeof _startTelegramProgressHeartbeat> | undefined;
     const stepLogs: string[] = [];
     const existingCompactionEvent = StatusService.getInstance().getChatCompaction(chatId);
     const compactionState: { lastSeenAt: number } = {
@@ -1105,14 +1111,14 @@ export class TelegramHandler {
       }
 
       if (progressMsgId !== null && bot) {
-        stopProgressHeartbeatAsync = _startTelegramProgressHeartbeat(
+        heartbeat = _startTelegramProgressHeartbeat(
           progressMsgId, bot.api, chatId, this._logger, buildProgressText,
         );
       }
 
       const onStepAsync: OnStepCallback | undefined =
-        progressMsgId !== null && bot
-          ? createProgressOnStep(progressMsgId, bot.api, chatId, this._logger, stepLogs, buildProgressText, "queue-progress-step", undefined, undefined, compactionState)
+        heartbeat
+          ? createProgressOnStep(chatId, stepLogs, heartbeat.step, undefined, undefined, compactionState)
           : undefined;
 
       await this._mainAgent.initializeForChatAsync(chatId, sender, photoSender, onStepAsync, "telegram", fileSender);
@@ -1127,7 +1133,7 @@ export class TelegramHandler {
           "merged_queue_text",
         );
 
-        await stopProgressHeartbeatAsync?.();
+        await heartbeat?.stop();
         if (result.text) {
           await sender(result.text);
         }
@@ -1178,7 +1184,7 @@ export class TelegramHandler {
         totalStepsCount += result.stepsCount;
       }
 
-      await stopProgressHeartbeatAsync?.();
+      await heartbeat?.stop();
       if (progressMsgId !== null && bot) {
         const stepWord: string = totalStepsCount === 1 ? "step" : "steps";
         await _tryEditMessageTextAsync(
@@ -1202,7 +1208,7 @@ export class TelegramHandler {
         includedImages: hasAnyImageAttachment,
       });
     } catch (error: unknown) {
-      await stopProgressHeartbeatAsync?.();
+      await heartbeat?.stop();
       const errorDetails: IAiErrorDetails = extractAiErrorDetails(error);
       const logMessage: string = formatAiErrorForLog(errorDetails);
 
@@ -1230,7 +1236,7 @@ export class TelegramHandler {
         );
       }
     } finally {
-      await stopProgressHeartbeatAsync?.();
+      await heartbeat?.stop();
     }
   }
 
@@ -1529,12 +1535,17 @@ export async function _tryEditMessageTextAsync(
   text: string,
   parseMode: "HTML" | undefined,
   source: string,
+  onRateLimit?: (seconds: number) => void,
 ): Promise<boolean> {
   try {
     await editApi.editMessageText(chatId, messageId, text, { parse_mode: parseMode });
     return true;
   } catch (error: unknown) {
     const errorMessage: string = error instanceof Error ? error.message : String(error);
+    if (onRateLimit && error instanceof GrammyError && error.error_code === 429) {
+      onRateLimit(error.parameters.retry_after ?? 30);
+      return false;
+    }
     // Telegram reports `MESSAGE_TOO_LONG` (underscored) in grammY errors, so
     // normalize separators before matching prose-style messages.
     const lowerError: string = errorMessage.toLowerCase().replaceAll("_", " ");

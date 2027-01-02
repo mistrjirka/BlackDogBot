@@ -87,7 +87,7 @@ export interface IAiConfig {
   compactionThreshold?: number;
   /** Disable model thinking for structured-output requests (llama.cpp). */
   disableThinkingOnStructuredOutput?: boolean;
-  /** Enable reasoning during checkpoint summarization (default false for speed/reliability). */
+  /** Omit to inherit chat reasoning for llama.cpp checkpoints. False opts out. */
   compactionThinking?: boolean;
   fallbacks?: IAiFallbackEntry[];
   generationTimeoutMs?: number;

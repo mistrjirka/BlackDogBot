@@ -2106,8 +2106,8 @@ export class AiProviderCore {
                 modified = true;
               }
 
-              // Checkpoints default to non-thinking generation; thinking can be
-              // explicitly enabled via ai.compactionThinking for plain-text experiments.
+              // Cache-sharing checkpoints use the primary chat profile. Keep
+              // independent summaries and explicit opt-outs non-thinking.
               const compactWithoutThinking: boolean =
                 getCurrentLlmCallType() === "summarization" &&
                 this._aiConfig?.compactionThinking !== true &&
@@ -2127,6 +2127,13 @@ export class AiProviderCore {
                 JSON.stringify(body.chat_template_kwargs ?? null) !== JSON.stringify(requestBehavior.chatTemplateKwargs)
               ) {
                 body.chat_template_kwargs = requestBehavior.chatTemplateKwargs;
+                modified = true;
+              }
+
+              // The SDK overwrites per-call stream_options. Request final
+              // usage only on progress streams so cached tokens are accounted for.
+              if (body.stream && body.return_progress) {
+                body.stream_options = { include_usage: true };
                 modified = true;
               }
 

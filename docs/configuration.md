@@ -67,6 +67,10 @@ ai:
 
 At the trigger, the agent keeps the current tool call and its result, summarizes the older prefix with the same system prompt and tool set (so the provider can reuse the prompt cache), and continues from the summary plus the preserved tool state. If the summary call fails, the run errors out rather than silently truncating history.
 
+For llama.cpp endpoints with reasoning support, omit `ai.compactionThinking` to keep the chat's reasoning settings and request a plain-text summary. Changing the thinking instruction near the start of the prompt can invalidate the whole cached prefix. Set `ai.compactionThinking: false` to disable thinking during summaries even if this costs cache reuse. Keeping the same settings does not guarantee a cache hit if the server evicted the chat.
+
+Telegram uses its existing 30-second progress edit during compaction. When the server supplies counters, the edit shows prompt completion, cached tokens and the processing rate for new tokens. During generation it shows “writing summary”. Tool steps share the same progress message. BDB spaces intermediate edits at least five seconds apart, skips overlapping edits and pauses progress updates for Telegram's `retry_after` interval.
+
 ## Tool Output Limits
 
 These are environment-configurable and are also surfaced in the tool descriptions/system context:

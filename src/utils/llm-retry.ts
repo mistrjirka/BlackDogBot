@@ -1,5 +1,6 @@
 import {
   generateText,
+  streamText,
   Output,
   dynamicTool,
   type LanguageModel,
@@ -18,6 +19,7 @@ import { StatusService } from "../services/status.service.js";
 import { extractAiErrorDetails, formatAiErrorForLog } from "./ai-error.js";
 import { getConnectionRetryDelayMs, isConnectionError } from "./context-error.js";
 import { apply429BackoffAsync } from "./rate-limit-retry.js";
+import type { CheckpointProgress } from "./checkpoint-progress.js";
 import { runWithLlmCallTypeAsync } from "./llm-call-context.js";
 import { LlmRequestTimeoutError } from "./llm-fetch.js";
 
@@ -51,6 +53,8 @@ const CALL_TYPE_POLICY: Record<LlmCallType, { maxAttempts: number; timeoutMs: nu
 export type LlmToolChoice = "auto" | "none" | "required" | { type: "tool"; toolName: string };
 
 export interface IGenerateTextOptions {
+  inheritAgentProfile?: boolean;
+  progress?: CheckpointProgress;
   model: LanguageModel;
   prompt?: string;
   messages?: ModelMessage[];
@@ -182,6 +186,7 @@ function estimateInputTokens(options: IGenerateTextOptions | IGenerateObjectOpti
 //#region Private Retry Engine
 
 interface IRetryContext {
+  requestProfile?: LlmCallType;
   llmCallId: string;
   callType: LlmCallType;
   maxAttempts: number;
@@ -237,7 +242,7 @@ async function executeLlmCallWithRetryAsync<T>(
         // creates nested Bottleneck scheduling and can deadlock at maxConcurrent=1.
         let result: ILlmCallResult<T>;
         try {
-          result = await runWithLlmCallTypeAsync(ctx.callType, () => callFn(linkedSignal));
+          result = await runWithLlmCallTypeAsync(ctx.requestProfile ?? ctx.callType, () => callFn(linkedSignal));
         } finally {
           cleanupSignal();
         }
@@ -336,11 +341,14 @@ export async function generateTextWithRetryAsync(options: IGenerateTextOptions):
   const promptArgs = buildPromptArgs(options);
   const inputTokensEstimate: number = estimateInputTokens(options);
   const providerKey: string = AiProviderService.getInstance().getActiveProvider();
+  let progress = options.progress;
   const result = await executeLlmCallWithRetryAsync<{ text: string }>({
     llmCallId: randomUUID(), callType, maxAttempts, timeoutMs, inputTokensEstimate,
     abortSignal: retryOptions.abortSignal, providerKey,
+    // Preserve summary timeouts/accounting while matching the chat's rendered prefix.
+    requestProfile: options.inheritAgentProfile ? "agent_primary" : undefined,
   }, async (linkedSignal: AbortSignal | undefined): Promise<ILlmCallResult<{ text: string }>> => {
-    const result = await generateText({
+    const request = {
       model: options.model,
       ...promptArgs,
       ...(options.system ? { instructions: options.system } : {}),
@@ -349,7 +357,41 @@ export async function generateTextWithRetryAsync(options: IGenerateTextOptions):
       ...(options.toolChoice ? { toolChoice: options.toolChoice as ToolChoice<ToolSet> } : {}),
       maxRetries: 0,
       abortSignal: linkedSignal,
-    });
+    };
+    if (progress) {
+      progress.reset();
+      const stream = streamText({
+        ...request,
+        includeRawChunks: true,
+        providerOptions: { openaiCompatible: { return_progress: true } },
+        onError: () => {}, // The stream consumer below forwards errors to the retry policy.
+      });
+      // Consume in full. An interrupted handoff must never replace chat history.
+      let text = "";
+      for await (const part of stream.fullStream) {
+        if (part.type === "raw") progress.observe(part.rawValue);
+        if (part.type === "error") {
+          // Older endpoints can reject stream options. Use the existing retry
+          // budget for a normal request, keeping the same reasoning profile.
+          const { statusCode } = extractAiErrorDetails(part.error);
+          if (statusCode === 400 || statusCode === 422) progress = undefined;
+          throw part.error;
+        }
+        if (part.type === "abort") throw new DOMException("Checkpoint cancelled", "AbortError");
+        if (part.type === "reasoning-delta" || part.type === "text-delta") progress.generating();
+        if (part.type === "text-delta") text += part.text;
+        if (part.type === "finish" && part.finishReason === "stop") {
+          linkedSignal?.throwIfAborted();
+          return {
+            result: { text },
+            inputTokens: part.totalUsage.inputTokens ?? inputTokensEstimate,
+            outputTokens: part.totalUsage.outputTokens ?? estimateTokensFromTextByBytes(text),
+          };
+        }
+      }
+      throw new Error("Incomplete checkpoint stream");
+    }
+    const result = await generateText(request);
     const inputTokens: number = result.totalUsage?.inputTokens ?? result.usage?.inputTokens ?? inputTokensEstimate;
     const outputTokens: number = result.totalUsage?.outputTokens ?? result.usage?.outputTokens ?? estimateTokensFromTextByBytes(result.text ?? "");
     return { result: { text: result.text ?? "" }, inputTokens, outputTokens };

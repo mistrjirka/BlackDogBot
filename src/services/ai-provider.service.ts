@@ -661,6 +661,12 @@ export class AiProviderService extends AiProviderCore {
     return this._supportsParallelToolCalls;
   }
 
+  /** A change to the thinking header can invalidate the entire cached chat. */
+  public inheritsCheckpointProfile(): boolean {
+    return this._activeRuntimeProvider === "openai-compatible" &&
+      this._supportsReasoningFormat && this._aiConfig?.compactionThinking !== false;
+  }
+
   public getStructuredOutputMode(): ResolvedStructuredOutputMode {
     return this._resolvedStructuredOutputMode;
   }

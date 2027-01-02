@@ -26,6 +26,7 @@ import { repairToolCallJsonAsync } from "../utils/tool-call-repair.js";
 import { wrapToolSetWithReasoning } from "../utils/tool-reasoning-wrapper.js";
 import { VariableStore, wrapToolSetWithVariables } from "../utils/variable-store.js";
 import { attachCompactionGuide } from "../utils/compaction-guide.js";
+import { TaskProgress } from "../utils/task-progress.js";
 import { compactWithCheckpointAsync } from "../utils/checkpoint-compaction.js";
 import { getSessionsDir } from "../utils/paths.js";
 import {
@@ -852,7 +853,11 @@ export abstract class BaseAgentBase {
             providerInputTokens: this._providerInputTokens,
           });
 
-          const compactionResult = await compactWithCheckpointAsync({
+          const provider = AiProviderService.getInstance();
+          const inheritAgentProfile = provider.inheritsCheckpointProfile();
+          const compactionResult = await TaskProgress.compact(progress => compactWithCheckpointAsync({
+            inheritAgentProfile,
+            progress: inheritAgentProfile ? progress : undefined,
             messages,
             model: compactionModel,
             logger,
@@ -860,17 +865,17 @@ export abstract class BaseAgentBase {
             tools: allTools,
             activeTools: activeToolNames,
             countTokens: (msgs: ModelMessage[]): number => countTokens(msgs),
-            structuredMode: AiProviderService.getInstance().getStructuredOutputMode(),
+            structuredMode: provider.getStructuredOutputMode(),
             // When reasoning is not explicitly disabled for constrained output,
             // prefer a plain-text handoff instead of relying on reasoning + JSON grammar.
             preferPlainText: (() => {
               try { return ConfigService.getInstance().getConfig().ai.compactionThinking === true; }
               catch { return false; }
             })(),
-            supportsVision: AiProviderService.getInstance().getSupportsVision(),
+            supportsVision: provider.getSupportsVision(),
             abortSignal: getAbortSignal?.() ?? undefined,
             archiveDir: getSessionsDir(),
-          });
+          }));
 
           logger.info("Checkpoint compaction completed", {
             originalTokens: compactionResult.originalTokens,

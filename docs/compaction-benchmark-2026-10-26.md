@@ -36,7 +36,7 @@ The benchmark runner uses a plain JSON instruction without grammar constraints f
 - Summary prompt shortened. It explicitly distinguishes user intent from model plans and successful tool results from rejected operations; duplicated earlier user requests are no longer copied into every checkpoint.
 - Host recovers the verbatim original human request from earlier synthetic checkpoint metadata on repeated compactions and pins it again. New user steering is similarly preserved. The summarizer also receives the authoritative request at the *end* of its input.
 - Human steering is placed after adviser suggestions; automated adviser suggestions are assistant-role data, not human instructions; queued stale adviser guidance is dropped when a new human instruction arrives.
-- `ai.compactionThinking: false` is the default. On supported local llama.cpp requests the host forces `enable_thinking: false` for `summarization`, favoring constrained structured output. Set `ai.compactionThinking: true` to experiment with thinking-on *plain-text* summaries. This setting does not change the main agent's reasoning mode.
+- `ai.compactionThinking: false` was the benchmark default. See [current settings](configuration.md#context-compaction). On supported local llama.cpp requests the host forces `enable_thinking: false` for `summarization`, favoring constrained structured output. Set `ai.compactionThinking: true` to experiment with thinking-on *plain-text* summaries. This setting does not change the main agent's reasoning mode.
 - Model-generated checkpoint material is explicitly labeled as observations, subordinate to the pinned human request.
 
 ## Further work
