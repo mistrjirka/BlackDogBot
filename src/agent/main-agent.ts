@@ -1,4 +1,8 @@
 import { isUpdateDraining } from "../utils/update-drain.js";
+import { cancelLearning, learnWhenIdle, recallContext, taskCatalog, withRecall } from "./experience.js";
+import { ExperienceStore } from "../services/experience.js";
+import { SchedulerService } from "../services/scheduler.service.js";
+import { extractLastAssistantToolCalls } from "../utils/tool-call-tracker.js";
 import { webRun, webStream } from "../web/events.js";
 
 import { ToolSet, LanguageModel, ToolLoopAgent, type ModelMessage } from "ai";
@@ -86,6 +90,10 @@ export interface IChatSession {
   isRunning: boolean;
   duplicateLoopEscalation: ReviewState;
   currentUserTask: string;
+  recall?: string;
+  recallSize?: number;
+  catalog?: string;
+  canRecallTasks?: boolean;
 }
 
 //#endregion Interfaces
@@ -464,12 +472,15 @@ export class MainAgent extends BaseAgentBase {
     combinedOnStepAsync: OnStepCallback,
   ): void {
     const session: IChatSession = this._sessions.get(chatId)!;
+    session.canRecallTasks = !!(tools.get_timed && tools.list_timed);
     this._buildAgent(
-      model,
+      session.canRecallTasks ? withRecall(model, () => session.recall ?? "") : model,
       instructions,
       tools,
       {
         onStepAsync: combinedOnStepAsync,
+        taskCatalog: () => session.catalog ?? "",
+        recallTokens: () => session.recallSize ?? 0,
         getPausePromise: () => session.paused
           ? new Promise<void>(resolve => { session.resumeResolve = resolve; })
           : null,
@@ -548,6 +559,7 @@ export class MainAgent extends BaseAgentBase {
    * restarts do not discard completed tool work.
    */
   public async shutdownAsync(): Promise<void> {
+    cancelLearning();
     for (const [chatId, session] of this._sessions) {
       session.terminateCurrentRun = true;
       try {
@@ -579,6 +591,7 @@ export class MainAgent extends BaseAgentBase {
     // The MainAgent has one active ToolLoopAgent and one in-flight snapshot
     // sink. Serialize user tasks so concurrent chats cannot overwrite each other.
     if (isUpdateDraining()) return { text: "Update in progress. Please retry shortly.", stepsCount: 0 };
+    cancelLearning();
     this.pendingRuns++;
     const previousRun: Promise<void> = this._runQueue;
     const runGate: { release: () => void } = { release: (): void => {} };
@@ -591,6 +604,12 @@ export class MainAgent extends BaseAgentBase {
     try {
       return await this._processMessageForChatInnerAsync(chatId, userMessage, imageAttachments);
     } finally {
+      const session = this._sessions.get(chatId);
+      if (session) {
+        session.recall = undefined;
+        session.recallSize = undefined;
+        session.catalog = undefined;
+      }
       this.pendingRuns--;
       runGate.release();
     }
@@ -666,6 +685,16 @@ export class MainAgent extends BaseAgentBase {
     let compactionModel: LanguageModel = aiProviderService.getModel();
     const config = ConfigService.getInstance().getConfig();
     const currentTimeContext: string = getCurrentTimeContext(config.scheduler?.timezone);
+    const fullAccess = session.canRecallTasks &&
+      ChannelRegistryService.getInstance().getPermission(session.platform, chatId) === "full";
+    const store = fullAccess && session.platform === "telegram" && config.telegram?.ownerId === chatId
+      ? new ExperienceStore(session.platform, chatId) : undefined;
+    session.catalog = fullAccess ? taskCatalog(userMessage, SchedulerService.getInstance().getAllTasks()) : "";
+    session.recall = store ? recallContext(userMessage, store) : "";
+    session.recallSize = session.recall ? countTokens([{ role: "user", content: session.recall }]) : 0;
+    const successes = new Set<string>();
+    const failures = new Set<string>();
+    let completed = false;
 
     // Outer loop: restarts generate() when a tool rebuild occurs (e.g., create_table)
     while (true) {
@@ -733,6 +762,15 @@ export class MainAgent extends BaseAgentBase {
       const pendingStep: { input: ModelMessage[] | null; output: ModelMessage[] } = { input: null, output: [] };
       const onStepEnd = ({ response }: { response: { messages: ModelMessage[] } }): void => {
         if (!response.messages.some(message => message.role === "tool")) return;
+        if (store) {
+          for (const call of extractLastAssistantToolCalls(response.messages)) {
+            const output = call.result;
+            const failed = call.isError || (output && typeof output === "object" &&
+              (("ok" in output && output.ok === false) || ("success" in output && output.success === false) ||
+                ("error" in output && output.error)));
+            (failed ? failures : successes).add(call.name);
+          }
+        }
         pendingStep.input = this._getInFlightMessages(session);
         pendingStep.output = response.messages;
       };
@@ -781,6 +819,7 @@ export class MainAgent extends BaseAgentBase {
        );
 
         result = genResult.result;
+        completed = !genResult.shouldFallback && !!result.text.trim();
 
         // Handle empty response or failed fallback — persist conversation even on failure
         if (genResult.shouldFallback) {
@@ -986,6 +1025,12 @@ export class MainAgent extends BaseAgentBase {
     await flushBlackboardAsync(chatId);
     // Release the active pointer but retain the chat's store for later requests.
     this._currentVariableStore = null;
+    if (store && completed && !session.terminateCurrentRun && this._sessions.get(chatId) === session) {
+      learnWhenIdle(aiProviderService.getModel(), {
+        request: session.currentUserTask, answer: finalResult.text,
+        tools: [...successes].slice(0, 20), failures: [...failures].slice(0, 20),
+      }, store, () => this.hasPendingWork() || SchedulerService.getInstance().getRunningTaskCount() > 0);
+    }
     return finalResult;
   }
 
@@ -1098,7 +1143,10 @@ export class MainAgent extends BaseAgentBase {
         queuedSteering.sort((a: string, b: string): number => Number(isAdviser(b)) - Number(isAdviser(a)));
         for (const steeringMessage of queuedSteering) {
           const automated: boolean = isAdviser(steeringMessage);
-          if (!automated) this._resetDuplicateLoopEscalation(chatId);
+          if (!automated) {
+            session.currentUserTask += "\n" + steeringMessage;
+            this._resetDuplicateLoopEscalation(chatId);
+          }
           const steeringModelMessage: ModelMessage = automated
             ? { role: "assistant", content: `[AUTOMATED ADVISER SUGGESTION] ${steeringMessage}` }
             : { role: "user", content: `[STEER] ${steeringMessage}` };

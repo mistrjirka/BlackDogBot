@@ -112,6 +112,8 @@ const TOKEN_ESTIMATE_CORRECTION_WEIGHT: number = 0.30;
 //#region Interfaces
 
 interface AgentBuildOptions {
+  taskCatalog?: () => string;
+  recallTokens?: () => number;
   /** Authoritative goal for runs whose user messages are scheduler-generated. */
   reviewTask?: string;
   /** A final repair must submit the result through its sole tool. */
@@ -584,7 +586,7 @@ export abstract class BaseAgentBase {
 
   protected _buildAgent(
     model: LanguageModel,
-    instructions: string,
+    baseInstructions: string,
     tools: ToolSet,
     options: AgentBuildOptions = {},
   ): void {
@@ -627,7 +629,7 @@ export abstract class BaseAgentBase {
 
     this._agent = new ToolLoopAgent({
       model,
-      instructions,
+      instructions: baseInstructions,
       maxRetries: 0,
       tools: allTools,
       stopWhen: [
@@ -647,6 +649,7 @@ export abstract class BaseAgentBase {
       ],
       repairToolCall: repairToolCallJsonAsync,
       prepareStep: async ({ stepNumber, messages, steps }) => {
+        const instructions = baseInstructions + (options.taskCatalog?.() ?? "");
         // Early abort check: if the abort signal is already fired, throw immediately.
         // This prevents wasted work during compaction, pause-waiting, or tool execution
         // when /cancel has been called.
@@ -790,10 +793,10 @@ export abstract class BaseAgentBase {
           allTools,
           activeToolNames,
         );
-        const rawTokenEstimate: number =
+        const rawTokenEstimate: number = (options.recallTokens?.() ?? 0) + (
           preciseRequestEstimate?.breakdown.total ??
           requestEstimate?.estimatedTokens ??
-          countTokens(messages);
+          countTokens(messages));
         self._lastPrepareStepEstimatedTokens = rawTokenEstimate;
         self._rawEstimatedInputTokens = rawTokenEstimate;
 

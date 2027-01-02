@@ -503,3 +503,15 @@ describe("searchTimedTool", () => {
     });
   });
 });
+
+it("ranks matching title words above a fuzzy match on a single word", async () => {
+  const tasks = [createMockTask({ name: "Astro-forum telescope updates" }),
+    createMockTask({ taskId: "forecast", name: "Astronomy weather check — Hillford" })];
+  const mock = vi.spyOn(SchedulerService.getInstance(), "getAllTasks").mockReturnValue(tasks);
+  try {
+    for (const query of ["astro weather", "please check the astro weather tonight"]) {
+      const result = await searchTimedTool.execute!({ query }, { toolCallId: "s", messages: [] });
+      expect(result.matches[0].taskId).toBe("forecast");
+    }
+  } finally { mock.mockRestore(); }
+});

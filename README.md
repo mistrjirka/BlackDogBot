@@ -64,6 +64,24 @@ Share only the **initial guest password**. The guest can change it after signing
 
 A scheduled research job can, for example, search for recent articles with SearXNG, fetch and render them with Scrapling, then send a digest to Telegram. A task must explicitly list the tools it needs; unavailable tools cause a recorded failure rather than silent omission.
 
+## Memory
+
+A full-access chat with task lookup sees up to 12 enabled task names and IDs. A one-off question can reuse a saved task even after clearing the conversation. The model decides whether to inspect it. Each schedule can also keep a private method or pitfall in its own run history. This does not change delivery rules.
+
+For the configured Telegram owner, private chat learning is on by default. After a successful reply, the active model can review a short excerpt of the request and answer, tool names, failure status and related topic labels. This costs one extra model request when idle. New work cancels the review. The review has no tools and receives no raw tool arguments or results. Sensitive turns are filtered on a best-effort basis. Avoid sharing credentials.
+
+Learned notes are local to the chat under `knowledge/experience/`. BDB recalls up to six notes, including recent personal facts. It keeps up to 48 per category. Personal facts must quote the user. Methods expire from recall after 180 days and notes about failures after 30 days. Notes can be wrong. Check them with `/memory`.
+
+| Telegram command | Effect |
+|---|---|
+| `/memory` or `/memory 2` | Show notes and their IDs, eight per page |
+| `/memory forget ID` | Delete one note |
+| `/memory off` or `/memory on` | Pause or resume automatic private learning and recall |
+| `/memory clear` | Delete private learned notes |
+| `/clear` | Clear the conversation and saved tool variables, keeping notes and schedules |
+
+Deleting notes does not remove prior messages, logs or backups. The task catalog and task journals are independent of private notes.
+
 ## Remote work
 
 The bundled [SSH skill](skills/ssh/SKILL.md) uses OpenSSH on the bot host. Full chats can use the tools. Give scheduled tasks only the tools they need. Read-only chats cannot use them.

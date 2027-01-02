@@ -1,5 +1,7 @@
 import { Context, Bot } from "grammy";
 import type { ITelegramConfig } from "./types.js";
+import { ExperienceStore } from "../../services/experience.js";
+import { cancelLearning } from "../../agent/experience.js";
 import { setupUpdateCommands } from "./update-commands.js";
 
 import { LoggerService } from "../../services/logger.service.js";
@@ -86,7 +88,8 @@ export function setupTelegramCommands(bot: Bot, config: ITelegramConfig): void {
       "Available commands:",
       "/start — Initialize the bot",
       "/help — Show this help message",
-      "/clear — Clear conversation history for this chat",
+      "/clear — Clear conversation history, keeping learned notes",
+      "/memory — View, forget or turn private learned notes on or off (owner)",
       "/compact — Compact conversation history (reduce token usage)",
       "/reset [name|all] — Reset prompt(s) to factory defaults",
       "/factory_reset — Full nuclear reset: delete all jobs, knowledge, tasks, skills, prompts, workspace, logs, and chat history",
@@ -115,6 +118,17 @@ export function setupTelegramCommands(bot: Bot, config: ITelegramConfig): void {
     ].join("\n");
 
     await ctx.reply(helpText);
+  });
+
+  command("memory", async (ctx: Context): Promise<void> => {
+    const arg = String(ctx.match ?? "").trim();
+    if (arg && !/^\d+$/.test(arg)) cancelLearning();
+    try {
+      const memory = new ExperienceStore("telegram", String(ctx.chat?.id));
+      await ctx.reply(memory.command(arg));
+    } catch {
+      await ctx.reply("Unable to access saved notes.");
+    }
   });
 
   // /clear command

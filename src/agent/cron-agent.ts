@@ -1,3 +1,4 @@
+import { cancelLearning } from "./experience.js";
 import { shortenForDisplay } from "../utils/text-window.js";
 import { createRunCodeTool } from "../tools/run-code.tool.js";
 import type { ToolSet, LanguageModel } from "ai";
@@ -103,6 +104,7 @@ export class CronAgent extends BaseAgentBase {
     messageSender: ScheduledSender,
     run: ScheduledRun,
   ): Promise<IAgentResult> {
+    cancelLearning();
     // Reset stale compaction flag from any previous task execution.
     // CronAgent is a singleton — without this reset, a context-exceeded error
     // in one task would force compaction on the NEXT task even if its context

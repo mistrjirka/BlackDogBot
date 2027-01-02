@@ -439,7 +439,7 @@ describe("Scheduled task chat", () => {
       text => adapter.sendMessageAsync({ platform: "telegram", userId: "123", text, replyToMessageId: null }));
     const finish = model.doGenerateCalls[1].tools?.find(t => t.name === "finish_task");
     if (finish?.type !== "function") throw new Error("Missing finish_task");
-    expect(Object.keys(finish.inputSchema.properties ?? {}).sort()).toEqual(["message", "notify", "summary"]);
+    expect(Object.keys(finish.inputSchema.properties ?? {}).sort()).toEqual(["lesson", "message", "notify", "summary"]);
     expect(rich).toHaveBeenCalledExactlyOnceWith("123", { markdown: message }, {});
     expect(plain).not.toHaveBeenCalled();
     expect(result.text).toBe(alert.summary);
@@ -865,4 +865,27 @@ describe("Scheduled task chat", () => {
     expect(JSON.stringify(model.doGenerateCalls[4].prompt)).toContain("unrouted prose");
     expect(send.mock.calls).toEqual([["changed"]]);
   });
+});
+
+it("keeps a reusable lesson private to the task and remembers it across a silent check", async () => {
+  const run = new ScheduledRun(task, "start", 10000, false);
+  const lesson = "Check column labels before grouping hourly rows.";
+  try {
+    await run.tools().finish_task.execute!({ ...alert, lesson }, { toolCallId: "f", messages: [] });
+    await run.complete(async message => {
+      expect(message).toBe(alert.message);
+      return "sent";
+    });
+  } finally { run.history.close(); }
+  const next = new TaskHistory(task.taskId, "check", false);
+  try { next.finish(silent, "silent"); } finally { next.close(); }
+  const again = new TaskHistory(task.taskId, "read", true);
+  const other = new TaskHistory("different", "read", true);
+  try {
+    expect(again.context(1000, true)).toContain(lesson);
+    expect(again.context(1000, false)).toContain(lesson);
+    expect(again.context(0)).toBe("");
+    expect(JSON.stringify(again.deliveries())).not.toContain(lesson);
+    expect(other.context(1000, true)).not.toContain(lesson);
+  } finally { again.close(); other.close(); }
 });

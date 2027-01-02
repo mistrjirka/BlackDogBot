@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.10
+
+- Full-access chats can find and reuse relevant scheduled tasks for one-off requests, even after `/clear`. Task search now matches multiple words in natural questions.
+- In the Telegram owner's private chat, BDB can remember preferences, working methods and lessons from failed tools. Learning is on by default for new conversations and new messages in existing chats. It does not import old history.
+- After a successful reply, BDB can send short excerpts and tool names to the configured model for one background review. New work cancels the review. BDB stores learned notes locally.
+- Use `/memory` to inspect notes, `/memory forget ID` to remove one, `/memory clear` to delete all notes or `/memory off` to pause learning and recall. Clearing chat history with `/clear` keeps notes and schedules.
+- Scheduled tasks can carry a private method or pitfall into later runs, including after silent checks.
+
 ## v0.5.9
 
 - Stop Telegram polling when shutdown starts. Late messages can no longer start a job that leaves a permanent “Working…” status during an update.

@@ -1,3 +1,4 @@
+import { cancelLearning } from "../agent/experience.js";
 import fs from "node:fs/promises";
 
 import { LoggerService } from "./logger.service.js";
@@ -44,6 +45,7 @@ export async function factoryResetAsync(): Promise<IFactoryResetResult> {
   const errors: string[] = [];
 
   logger.info("Factory reset started");
+  cancelLearning();
 
   // 1. Wipe knowledge / LanceDB
   await _safeStepAsync("Wipe knowledge store", errors, async (): Promise<void> => {

@@ -1,3 +1,8 @@
+import { cancelLearning } from "../../../src/agent/experience.js";
+import { ExperienceStore } from "../../../src/services/experience.js";
+import { ChannelRegistryService } from "../../../src/services/channel-registry.service.js";
+import { SchedulerService } from "../../../src/services/scheduler.service.js";
+import type { IScheduledTask } from "../../../src/shared/types/index.js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -189,6 +194,48 @@ describe("MainAgent unit", () => {
 
     // Assert — session was removed
     expect(sessions.has("chat-1")).toBe(false);
+  });
+
+  it("recalls private notes after /clear without persisting them in the transcript or exposing them to a different chat", async () => {
+    await initializeServicesAsync();
+    const agent = MainAgent.getInstance();
+    const chatId = "312";
+    const store = new ExperienceStore("telegram", chatId);
+    store.save([{ kind: "fact", topic: "observing location", text: "I observe in Lakefield." }]);
+    const cfg = ConfigService.getInstance().getConfig();
+    const permissions = vi.spyOn(ChannelRegistryService.getInstance(), "getPermission").mockReturnValue("full");
+    const config = vi.spyOn(ConfigService.getInstance(), "getConfig").mockReturnValue({
+      ...cfg, telegram: { botToken: "test", ownerId: chatId },
+    });
+    const sample = tool({ inputSchema: z.object({}), execute: async () => "ok" });
+    const assembly = vi.spyOn(toolAssembly, "assembleToolsForChat").mockResolvedValue({ get_timed: sample, list_timed: sample });
+    const schedule = vi.spyOn(SchedulerService.getInstance(), "getAllTasks").mockReturnValue([
+      { enabled: true, name: "Astronomy forecast", description: "private details", taskId: "test-id" } as IScheduledTask,
+    ]);
+    const model = new MockLanguageModelV4({ doGenerate: async () => ({
+      content: [{ type: "text", text: "done" }],
+      finishReason: { unified: "stop", raw: "stop" },
+      usage: { inputTokens: { total: 40 }, outputTokens: { total: 5 } }, warnings: [],
+    }) });
+    const provider = vi.spyOn(AiProviderService.getInstance(), "getModel").mockReturnValue(model);
+    try {
+      await agent.initializeForChatAsync(chatId, messageSender, photoSender);
+      agent.clearChatHistory(chatId);
+      await agent.initializeForChatAsync(chatId, messageSender, photoSender);
+      await agent.processMessageForChatAsync(chatId, "check the sky");
+      const prompt = JSON.stringify(model.doGenerateCalls[0].prompt);
+      expect(prompt).toContain("Lakefield");
+      expect(prompt).toContain("Astronomy forecast");
+      expect(prompt).not.toContain("private details");
+      expect(JSON.stringify(await loadSessionAsync(chatId))).not.toContain("Lakefield");
+      permissions.mockReturnValue("read_only");
+      await agent.initializeForChatAsync("313", messageSender, photoSender);
+      await agent.processMessageForChatAsync("313", "check the sky");
+      expect(JSON.stringify(model.doGenerateCalls[1].prompt)).not.toMatch(/Lakefield|Astronomy forecast/);
+    } finally {
+      cancelLearning();
+      for (const mock of [provider, assembly, schedule, permissions, config]) mock.mockRestore();
+    }
   });
 
   it("should keep sessions for other chats when clearing one", async () => {

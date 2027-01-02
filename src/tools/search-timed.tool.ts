@@ -1,3 +1,4 @@
+import { matchTerms } from "../services/experience.js";
 import Fuse, { FuseResult, FuseOptionKeyObject } from "fuse.js";
 import { tool } from "ai";
 import { searchTimedToolInputSchema } from "../shared/schemas/tool-schemas.js";
@@ -75,15 +76,25 @@ export const searchTimedTool = tool({
       threshold,
     });
 
-    const results: FuseResult<IScheduledTask>[] = fuse.search(query);
-
-    const limitedResults = results.slice(0, limit);
+    // A natural request can match several title words without matching the
+    // whole phrase. Keep Fuse for typos, IDs, descriptions and tool names.
+    const results = new Map(fuse.search(query).map(result => [result.item.taskId, result]));
+    tasks.forEach((item, refIndex) => {
+      const hits = matchTerms(query, item.name);
+      if (hits < 2) return;
+      const result = results.get(item.taskId) ?? { item, refIndex, score: 1 };
+      results.set(item.taskId, { ...result, score: (result.score ?? 1) / (1 + hits) });
+    });
+    const limitedResults = [...results.values()]
+      .sort((a, b) => (a.score ?? 1) - (b.score ?? 1)).slice(0, limit);
 
     const matches: ISearchMatch[] = limitedResults.map((result) => {
       const task = result.item;
       const rawScore = result.score !== undefined ? 1 - result.score : 0;
       const clampedScore = Math.max(0, Math.min(1, rawScore));
       const score = Math.round(clampedScore * 10000) / 10000;
+      const matchedFields = extractMatchedFields(result);
+      if (matchTerms(query, task.name) >= 2 && !matchedFields.includes("name")) matchedFields.push("name");
 
       return {
         taskId: task.taskId,
@@ -92,7 +103,7 @@ export const searchTimedTool = tool({
         enabled: task.enabled,
         schedule: task.schedule,
         score,
-        matchedFields: extractMatchedFields(result),
+        matchedFields,
         preview: {
           instructions: truncateInstructions(task.instructions),
         },
@@ -101,7 +112,7 @@ export const searchTimedTool = tool({
 
     return {
       query,
-      totalMatches: results.length,
+      totalMatches: results.size,
       matches,
     };
   },
