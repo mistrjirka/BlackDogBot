@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.11
+
+- After a crash or power loss, BDB can reclaim a local runtime lock once it confirms the owner process is gone. It preserves live, foreign, corrupt and migration locks for inspection.
+- The systemd user service stops on unresolved lock errors (exit 78). For other failures it allows five starts in 120 seconds. A rollback gives the previous release a fresh start budget.
+- Telegram HTML formatting now uses `parse5`. Clean installs no longer download JSR archives whose checksums changed. Frozen dependency checks remain enabled.
+
+**Upgrading an existing service:** Use this release's `blackdogbot-upgrade.py` to install the restart policy. Older Telegram updaters do not install the new systemd settings. If a previous download failed, check the saved plan first. See the [upgrade and recovery instructions](https://github.com/mistrjirka/BlackDogBot/blob/v0.5.11/docs/upgrade.md#startup-after-a-crash).
+
 ## v0.5.10
 
 - Full-access chats can find and reuse relevant scheduled tasks for one-off requests, even after `/clear`. Task search now matches multiple words in natural questions.
