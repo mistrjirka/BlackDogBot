@@ -19,7 +19,7 @@ overrides and symlinked data roots or managed files are rejected.
 | `.data-schema.json` | Schema 2, with `timedTasks: 1` and `legacyCronImports: 1`. |
 | `.migrations/legacy-imports.json` | Required schema 2 ledger of imported sources, checksums, IDs, and targets. |
 | `.migrations/lock.json` | Exclude concurrent new daemons and migration commands. |
-| `.migrations/recovery.json` | Exclude new lock owners during explicit stale-lock recovery. |
+| `.migrations/recovery.json` | Exclude new lock owners during stale-lock recovery. |
 | `.migrations/transactions/<id>/journal.json` | Before/after checksums, permissions, order, and transaction state. |
 | `.migrations/retired-transactions/<id>/` | Completed rollback evidence kept outside the journal scan used by older code. |
 | `0000.before`, `0000.after`, etc. inside a transaction | Original and converted bytes, stored privately. |
@@ -232,6 +232,19 @@ move to `.migrations/retired-transactions/`. Their journals and backups remain
 intact. Older migration code can then inspect the restored data without rejecting
 a future-schema receipt. Interrupted retirement blocks current startup until
 recovery finishes. Repeated rollback still recognizes the retained receipt.
+
+### After a power loss
+
+On startup the daemon can recover a local runtime lock once. It checks the
+hostname and asks the OS whether the process exists. Only a missing process
+(`ESRCH`) qualifies. Under the recovery barrier it rechecks the owner, file
+identity and process before attempting exclusive acquisition again. Use a
+local data directory and one PID namespace. Never share a data directory
+between hosts or separate containers.
+
+A live or reused PID, ambiguous ownership, invalid metadata, migration lock or
+unfinished recovery barrier stops startup. Inspect the journal before taking
+action. Never delete the lock by hand. Startup does not roll back migrations.
 
 For interrupted apply or restore:
 

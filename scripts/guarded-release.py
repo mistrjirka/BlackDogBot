@@ -291,6 +291,9 @@ def save_journal(unit: str, state: Path, prefix: str, since: float) -> Path:
 def restart_and_probe(unit: str, old_pid: int, *, timeout: int = 75) -> tuple[bool, float]:
     started = time.time()
     try:
+        # A failed candidate can exhaust the unit's start budget. Give only
+        # the restored release a fresh budget, never the retrying candidate.
+        run(["systemctl", "--user", "reset-failed", unit], timeout=15)
         run(["systemctl", "--user", "restart", unit], timeout=45)
         return health(unit, old_pid, started, timeout=timeout), started
     except Exception:

@@ -121,6 +121,22 @@ class RevisionTests(UpgradeFixture):
 
 
 class FileTests(UpgradeFixture):
+    def test_restart_policy_is_reversible_and_preserves_local_overrides(self):
+        content = (ROOT / 'scripts/blackdogbot-restart.conf').read_bytes()
+        (self.candidate / 'scripts/blackdogbot-restart.conf').write_bytes(content)
+        target = self.unit.parent / (self.unit.name + '.d') / '30-blackdogbot-restart.conf'
+        with patch.object(upgrade, 'systemctl') as command:
+            upgrade.install_restart_policy(self.operation, self.candidate, self.account)
+            command.assert_called_once_with('user', 'daemon-reload')
+            self.assertEqual(target.read_bytes(), content)
+            upgrade.install_restart_policy(self.operation, self.candidate, self.account)
+            upgrade.restore_owned_files(self.operation)
+            self.assertFalse(target.exists())
+            self.operation['files'] = []
+            target.write_bytes(b'# operator settings')
+            upgrade.install_restart_policy(self.operation, self.candidate, self.account)
+            self.assertEqual(target.read_bytes(), b'# operator settings')
+
     def test_supervisor_refresh_preserves_private_original(self):
         target = self.home / '.local/lib/blackdogbot/guarded-release.py'
         target.parent.mkdir(parents=True)

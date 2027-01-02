@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { Server as SocketIOServer } from "socket.io";
 import { ConfigService } from "./services/config.service.js";
+import { DataLockError } from "./migrations/data-lock.js";
 import { prepareRuntimeDataAsync } from "./migrations/data-migrations.js";
 import { assertDatabasePathMigrationReadyAsync } from "./migrations/database-path-migrations.js";
 import { StartupActivationGate, validateStartupMessagingAsync } from "./services/startup-activation-gate.js";
@@ -482,6 +483,7 @@ async function mainAsync(): Promise<void> {
 
 mainAsync().catch((error: unknown): void => {
   console.error("Fatal error starting BlackDogBot:", error);
-  process.exit(1);
+  // EX_CONFIG tells systemd to wait for operator action on an unsafe lock.
+  process.exit(error instanceof DataLockError ? 78 : 1);
 });
 //#endregion Main

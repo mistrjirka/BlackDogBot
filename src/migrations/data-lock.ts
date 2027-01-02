@@ -268,10 +268,16 @@ function asDataLock(owned: OwnedFile): DataLock {
   };
 }
 
-/** Never steals a lock, even when its recorded owner appears dead. */
+/** Offline commands never recover locks implicitly. Startup can retry once. */
 export async function acquireDataLockAsync(
   dataDir: string,
   purpose: "runtime" | "migration",
+): Promise<DataLock> {
+  return tryAcquireAsync(dataDir, purpose, purpose === "runtime");
+}
+
+async function tryAcquireAsync(
+  dataDir: string, purpose: "runtime" | "migration", allowRecovery: boolean,
 ): Promise<DataLock> {
   const metadataDir = await metadataDirectoryAsync(dataDir);
   await assertNoRecoveryAsync(metadataDir);
@@ -283,6 +289,13 @@ export async function acquireDataLockAsync(
   } catch (error) {
     if (!hasCode(error, "EEXIST")) throw error;
     const current = await readOwnedFileAsync(lockPath);
+    if (allowRecovery && current.metadata.purpose === "runtime" &&
+        current.metadata.hostname === os.hostname() && ownerIsDead(current.metadata.pid)) {
+      // Re-read under the recovery barrier. Do not recover a replacement owner.
+      await recoverLockAsync(dataDir, current);
+      console.warn("Retrying startup after a stale local runtime lock (PID %d).", current.metadata.pid);
+      return tryAcquireAsync(dataDir, purpose, false);
+    }
     throw new DataLockError(`Data directory is locked by ${current.metadata.purpose} process ${current.metadata.pid} on ${current.metadata.hostname}. Stop the owner or use explicit stale-lock recovery. Lock: ${lockPath}`);
   }
 
@@ -296,11 +309,20 @@ export async function acquireDataLockAsync(
   return asDataLock(owned);
 }
 
-/**
- * Explicit recovery is limited to a validated local owner proven dead by
- * kill(pid, 0) returning ESRCH. A leftover recovery barrier is never stolen.
- */
+function ownerIsDead(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return hasCode(error, "ESRCH");
+  }
+}
+
 export async function recoverStaleDataLockAsync(dataDir: string): Promise<void> {
+  await recoverLockAsync(dataDir);
+}
+
+async function recoverLockAsync(dataDir: string, expected?: OwnedFile): Promise<void> {
   const metadataDir = await metadataDirectoryAsync(dataDir);
   const recoveryPath = path.join(metadataDir, "recovery.json");
   let barrier;
@@ -329,14 +351,11 @@ export async function recoverStaleDataLockAsync(dataDir: string): Promise<void> 
       throw inspectionError(lockPath, `Cannot recover a lock from another host (${owned.metadata.hostname}).`);
     }
 
-    let dead = false;
-    try {
-      process.kill(owned.metadata.pid, 0);
-    } catch (error) {
-      if (hasCode(error, "ESRCH")) dead = true;
-      else if (!hasCode(error, "EPERM")) throw error;
+    if (expected && (!isSameOwner(expected, owned) || owned.metadata.purpose !== "runtime" ||
+        owned.metadata.pid !== expected.metadata.pid)) {
+      throw inspectionError(lockPath, "Lock owner changed before startup recovery.");
     }
-    if (!dead) {
+    if (!ownerIsDead(owned.metadata.pid)) {
       throw new DataLockError(`Data lock owner ${owned.metadata.pid} is still running or cannot be probed. Stop that process before recovery. Lock: ${lockPath}`);
     }
     if (!await removeOwnedFileAsync(owned)) {

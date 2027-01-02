@@ -22,6 +22,9 @@ for value in "$ROOT_DIR" "$HOME" "$NODE_DIR"; do
   [[ "$value" != *%* && "$value" != *$'\n'* ]] || { echo "Unsupported character in service path" >&2; exit 1; }
 done
 umask 077
+mkdir -p "$SERVICE_PATH.d"
+# The same settings are installed by the standalone upgrader.
+( set -C; cat "$ROOT_DIR/scripts/blackdogbot-restart.conf" > "$SERVICE_PATH.d/30-blackdogbot-restart.conf" )
 cat > "$SERVICE_PATH" <<EOF
 [Unit]
 Description=BlackDogBot AI assistant

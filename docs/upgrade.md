@@ -68,6 +68,37 @@ Optional containers are not updated by this application upgrade. Configuration i
 
 An unchanged, tested revision is reused. A repeated upgrade to the active revision checks its activation receipt and health. It does not silently approve a release with an incomplete activation.
 
+If a previous download failed, check the saved phase and revision with
+`plan` before selecting a new version. For a failed `planned` operation with
+no prepared candidate or service changes, use `recover --state` with that
+operation's deployment directory to close it. Then plan the new release.
+Do not delete the deployment journal or disable integrity checks.
+
+## Startup after a crash
+
+The fresh installer and the standalone upgrader install
+`30-blackdogbot-restart.conf` for the user service. The upgrader preserves
+an existing file with that name. A Telegram update runs the updater shipped
+with the old version. Use the new standalone updater when upgrading from a
+version without this policy.
+
+The daemon [checks the owner of a leftover runtime lock](data-migrations.md#after-a-power-loss).
+If it cannot safely acquire the lock, it exits with status 78. With the new
+policy systemd stops there, even for `Restart=always`. For other failures
+systemd allows five starts in 120 seconds. Hitting this limit leaves the unit
+failed until a new start is requested. Rollback gives the previous release
+a fresh start budget.
+
+Check the effective settings and error before restarting:
+
+```sh
+systemctl --user show blackdogbot.service -p RestartPreventExitStatus -p StartLimitIntervalUSec -p StartLimitBurst -p Result
+journalctl --user -u blackdogbot.service -n 40
+```
+
+After resolving the problem, run `systemctl --user reset-failed blackdogbot.service`
+and then `systemctl --user start blackdogbot.service`.
+
 ## Older service layouts
 
 | Existing layout | Upgrade behavior |

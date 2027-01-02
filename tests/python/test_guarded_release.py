@@ -152,6 +152,14 @@ class GuardedReleaseTests(unittest.TestCase):
         backups.start()
         self.addCleanup(backups.stop)
 
+    def test_restore_clears_the_failed_candidates_start_limit(self):
+        with patch.object(guard, "run") as command, patch.object(guard, "health", return_value=True):
+            self.assertTrue(guard.restart_and_probe("test.service", 42)[0])
+        self.assertEqual([call.args[0] for call in command.call_args_list], [
+            ["systemctl", "--user", "reset-failed", "test.service"],
+            ["systemctl", "--user", "restart", "test.service"],
+        ])
+
     def test_atomic_switch_and_previous_release_remains(self):
         guard.point_to(self.state / "current", self.new)
         self.assertEqual((self.state / "current").resolve(), self.new)

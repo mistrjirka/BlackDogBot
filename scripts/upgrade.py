@@ -698,6 +698,20 @@ def refresh_supervisor(operation: dict, candidate: Path, account) -> Path:
     return target
 
 
+def install_restart_policy(operation: dict, candidate: Path, account) -> None:
+    policy = candidate / "scripts/blackdogbot-restart.conf"
+    if not policy.is_file():
+        return  # Older candidate.
+    directory = Path(account.pw_dir) / ".config/systemd/user" / (operation["service"]["unit"] + ".d")
+    target = directory / "30-blackdogbot-restart.conf"
+    # Preserve administrator overrides. On resumption verify our own saved write.
+    managed = any(item["path"] == str(target) for item in operation.get("files", []))
+    if target.exists() and not managed:
+        return
+    save_owned_file(operation, target, policy.read_bytes(), require_absent=True)
+    systemctl("user", "daemon-reload")
+
+
 def prepare_baseline(operation: dict, log: Path) -> Path:
     repo = Path(operation.get("baselineRepo", operation["repo"]))
     revision = operation["previousRevision"]
@@ -851,7 +865,7 @@ def public_operation(operation: dict) -> dict:
               "environmentKeys": sorted(service["environment"]), "guarded": operation["guarded"]}
     result["candidatePath"] = str(Path(operation["state"]) / "releases" / operation["revision"])
     result["administratorRequired"] = service["scope"] == "system"
-    result["plannedChanges"] = ["Prepare and test the selected commit before stopping the bot", "Refresh the independent supervisor with a private original copy", "Run guarded backup, migration, staged startup, and acceptance"]
+    result["plannedChanges"] = ["Prepare and test the selected commit before stopping the bot", "Refresh the independent supervisor with a private original copy", "Install restart limits if supplied by the release and absent from the unit drop-ins", "Run guarded backup, migration, staged startup, and acceptance"]
     if not operation["guarded"]:
         result["plannedChanges"].append("Preserve previous source and its original runtime directory")
         result["plannedChanges"].append("Install a user-service launcher without replacing existing configuration")
@@ -968,6 +982,7 @@ def apply_operation(operation: dict, account) -> dict:
             install_launcher(operation, Path(operation["baseline"]), account)
         if operation["service"]["scope"] == "system" and not system_released(operation):
             fail("The original system service must remain masked before user-service activation.")
+        install_restart_policy(operation, candidate, account)
         operation["phase"] = "activating"
         save_operation(state, operation)
         try:

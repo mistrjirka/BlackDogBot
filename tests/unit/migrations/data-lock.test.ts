@@ -240,3 +240,56 @@ describe("explicit stale-lock recovery", () => {
     expect(await fs.readdir(metadataDir)).toEqual([]);
   });
 });
+
+describe("runtime lock recovery after an unclean shutdown", () => {
+  it("rechecks the PID under the recovery barrier and takes a fresh lock", async () => {
+    await acquireDataLockAsync(dataDir, "runtime");
+    const previous = await changeOwner({ pid: 12345 });
+    const barriers: boolean[] = [];
+    vi.spyOn(process, "kill").mockImplementation(() => {
+      barriers.push(fsSync.existsSync(recoveryPath));
+      throw deadProcessError();
+    });
+    const next = await acquireDataLockAsync(dataDir, "runtime");
+    expect(barriers).toEqual([false, true]);
+    expect((await metadata()).nonce).not.toEqual(previous.nonce);
+    expect((await metadata()).pid).toBe(process.pid);
+    await next.releaseAsync();
+    expect(await fs.readdir(metadataDir)).toEqual([]);
+  });
+
+  it.each([{ purpose: "migration" }, { hostname: "another-host.invalid" }])(
+    "keeps a dead owner that needs explicit recovery %j", async fields => {
+      await acquireDataLockAsync(dataDir, "runtime");
+      const original = await changeOwner({ ...fields, pid: 12345 });
+      const probe = vi.spyOn(process, "kill").mockImplementation(() => { throw deadProcessError(); });
+      await expect(acquireDataLockAsync(dataDir, "runtime")).rejects.toThrow(DataLockError);
+      expect(probe).not.toHaveBeenCalled();
+      expect(await metadata()).toEqual(original);
+    },
+  );
+
+  it("preserves a replacement owner even if the replacement PID is dead", async () => {
+    await acquireDataLockAsync(dataDir, "runtime");
+    const original = await changeOwner({ pid: 12345 });
+    const replacement = { ...original, nonce: randomUUID(), pid: 12346 };
+    vi.spyOn(process, "kill").mockImplementation(() => {
+      fsSync.writeFileSync(lockPath, JSON.stringify(replacement));
+      throw deadProcessError();
+    });
+    await expect(acquireDataLockAsync(dataDir, "runtime")).rejects.toThrow(/changed before startup/);
+    expect(await metadata()).toEqual(replacement);
+    expect(fsSync.existsSync(recoveryPath)).toBe(false);
+  });
+
+  it("leaves an owner alone if its PID is reused or inaccessible on recheck", async () => {
+    await acquireDataLockAsync(dataDir, "runtime");
+    const original = await changeOwner({ pid: 12345 });
+    vi.spyOn(process, "kill")
+      .mockImplementationOnce(() => { throw deadProcessError(); })
+      .mockImplementationOnce(() => { throw Object.assign(new Error("denied"), { code: "EPERM" }); });
+    await expect(acquireDataLockAsync(dataDir, "runtime")).rejects.toThrow(/still running/);
+    expect(await metadata()).toEqual(original);
+    expect(fsSync.existsSync(recoveryPath)).toBe(false);
+  });
+});
