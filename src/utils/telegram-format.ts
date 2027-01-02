@@ -1,5 +1,5 @@
 import { marked } from "marked";
-import { transform as tghtml } from "@adriangalilea/tghtml";
+import { telegramHtml } from "./telegram-html.js";
 
 const THINK_TAG_PATTERN = /<(think|thinking|reasoning|reflection|details)(\s[^>]*)?>([\s\S]*?)<\/\1>/gi;
 const SELF_CLOSING_THINK = /<(think|thinking|reasoning)\/>/gi;
@@ -235,8 +235,7 @@ export function markdownToTelegramHtml(markdown: string): string {
   const withThinkBlocks = preprocessThinkTags(markdown);
   const withTablesConverted = convertTablesToBulletLists(withThinkBlocks);
   const html = marked.parse(withTablesConverted, { gfm: true, breaks: true }) as string;
-  const htmlWithoutUnsupportedSeparators = html.replace(/<\/?hr\s*\/?>/gi, "\n\n");
-  return tghtml(htmlWithoutUnsupportedSeparators);
+  return telegramHtml(html);
 }
 
 export function stripAllHtml(text: string): string {

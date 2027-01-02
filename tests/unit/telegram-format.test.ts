@@ -351,3 +351,19 @@ Second table:
     expect(result).toContain("D");
   });
 });
+
+describe("Telegram HTML fallback without JSR", () => {
+  it("keeps list lines, heading spacing and formatting", () => {
+    expect(markdownToTelegramHtml("## Hello\n\n- **A**\n- B")).toBe("<b>Hello</b>\n\n• <strong>A</strong>\n• B");
+  });
+  it("keeps code indentation, escapes literal markup and preserves the language", () => {
+    const result = markdownToTelegramHtml("```ts\n  a < b && c\n```");
+    expect(result).toContain('<pre><code class="language-ts">  a &lt; b &amp;&amp; c');
+  });
+  it("keeps query parameters and drops unsupported attributes", () => {
+    expect(markdownToTelegramHtml('<a href="https://example.org/?a=1&amp;b=2" title="other">go</a>'))
+      .toBe('<a href="https://example.org/?a=1&amp;b=2">go</a>');
+    expect(markdownToTelegramHtml("[go](example.org)")).toBe('<a href="https://example.org">go</a>');
+    expect(markdownToTelegramHtml('<a href="file:///tmp/foo">name</a>')).toBe("name");
+  });
+});

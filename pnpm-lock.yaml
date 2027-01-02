@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@adriangalilea/tghtml':
-        specifier: jsr:^0.2.3
-        version: '@jsr/adriangalilea__tghtml@0.2.3'
       '@ai-sdk/openai-compatible':
         specifier: ^3.0.30
         version: 3.0.30(zod@3.25.76)
@@ -77,6 +74,9 @@ importers:
       nanoid:
         specifier: ^5.1.0
         version: 5.1.6
+      parse5:
+        specifier: 8.0.0
+        version: 8.0.0
       sharp:
         specifier: ^0.34.5
         version: 0.34.5
@@ -1174,30 +1174,6 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
-
-  '@jsr/adriangalilea__tghtml@0.2.3':
-    resolution: {integrity: sha512-CCwuk4zfPYoRmtH/pGoVIeo2//oDVgp6hTP8THC21lw8EAwtg/IpFdKUyzCxCg+bZktmYOMjn49g1AGml2DcCA==, tarball: https://npm.jsr.io/@jsr/adriangalilea__tghtml/-/adriangalilea__tghtml-0.2.3.tgz}
-
-  '@jsr/b-fuze__deno-dom@0.1.49':
-    resolution: {integrity: sha512-NWazE0z+2kbmwIm3kcjDwoQMjBphVNrgscO0jX9VEPfcJT7IYuP2ULM8qJyTwmv5y1ZrNWAqJ98x7IRYPwwHLQ==, tarball: https://npm.jsr.io/@jsr/b-fuze__deno-dom/-/b-fuze__deno-dom-0.1.49.tgz}
-
-  '@jsr/denosaurs__plug@1.0.3':
-    resolution: {integrity: sha512-SQvq1ydti72AB9zYMbpgzgVzW7ahnJRLzZ2Jhx9ywT0PL8Y9yC9pVOdqptY/OszR1hblij7kzC9OvXWL2u4hHA==, tarball: https://npm.jsr.io/@jsr/denosaurs__plug/-/denosaurs__plug-1.0.3.tgz}
-
-  '@jsr/std__assert@0.213.1':
-    resolution: {integrity: sha512-0nKTZIoK0G5OPHJw/qSaZQfUbx7tQPBySSrc3742N1pJRzEiWHiTFNB7+qDfH8lQvpwWzB5xyRJ+rV5oxIDYGg==, tarball: https://npm.jsr.io/@jsr/std__assert/-/std__assert-0.213.1.tgz}
-
-  '@jsr/std__encoding@0.213.1':
-    resolution: {integrity: sha512-fvj84GGs+UuDT4dc3W/nd/8t/S3O/H+Sky15C5H909HVVSjb938J6KXQlppuFxBuxmcYZKkWvD40cD5s2TzsSQ==, tarball: https://npm.jsr.io/@jsr/std__encoding/-/std__encoding-0.213.1.tgz}
-
-  '@jsr/std__fmt@0.213.1':
-    resolution: {integrity: sha512-Re7w6XSPzIsotYHgLPjh7bmHRVTDsSs46+uehgCVbi//sngd69SA12dyRUNG4gmrfG9X4rpQGz0A1fiCkbcmww==, tarball: https://npm.jsr.io/@jsr/std__fmt/-/std__fmt-0.213.1.tgz}
-
-  '@jsr/std__fs@0.213.1':
-    resolution: {integrity: sha512-UejktfmNukMlJU1xjuSZfp6a8fhCAzxQrc9u3jxZ+xMQxmBu1cWXEMB4XLkDdvRDSJgeAO2t7f5dzlcWTKJrSQ==, tarball: https://npm.jsr.io/@jsr/std__fs/-/std__fs-0.213.1.tgz}
-
-  '@jsr/std__path@0.213.1':
-    resolution: {integrity: sha512-NigYZfbYsv+UsecbFrs7aRJK4wNaxNkGdfsfaMZO+mIRBsh7fYJ+ANVwUxuNj8Gz3A5Ig1fl7WLv7SuDl6+zZw==, tarball: https://npm.jsr.io/@jsr/std__path/-/std__path-0.213.1.tgz}
 
   '@lancedb/lancedb-darwin-arm64@0.17.0':
     resolution: {integrity: sha512-lYzjA9ZX5VEr2TjSIVS2CutI+VjD0InnoyI2cbPESM3qIrjR+qOLG5dt2TFRzQZdzAbWHaB61Mr43yZv//KUag==}
@@ -4874,38 +4850,6 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
-
-  '@jsr/adriangalilea__tghtml@0.2.3':
-    dependencies:
-      '@jsr/b-fuze__deno-dom': 0.1.49
-
-  '@jsr/b-fuze__deno-dom@0.1.49':
-    dependencies:
-      '@jsr/denosaurs__plug': 1.0.3
-
-  '@jsr/denosaurs__plug@1.0.3':
-    dependencies:
-      '@jsr/std__encoding': 0.213.1
-      '@jsr/std__fmt': 0.213.1
-      '@jsr/std__fs': 0.213.1
-      '@jsr/std__path': 0.213.1
-
-  '@jsr/std__assert@0.213.1':
-    dependencies:
-      '@jsr/std__fmt': 0.213.1
-
-  '@jsr/std__encoding@0.213.1': {}
-
-  '@jsr/std__fmt@0.213.1': {}
-
-  '@jsr/std__fs@0.213.1':
-    dependencies:
-      '@jsr/std__assert': 0.213.1
-      '@jsr/std__path': 0.213.1
-
-  '@jsr/std__path@0.213.1':
-    dependencies:
-      '@jsr/std__assert': 0.213.1
 
   '@lancedb/lancedb-darwin-arm64@0.17.0':
     optional: true
